@@ -103,6 +103,22 @@ img {
   object-fit: cover;
 }
 
+/* Logos de marque : proportions intactes, fond blanc net */
+.aa-brand-slot {
+  background-color: #ffffff;
+  padding: 2px;
+  overflow: hidden;
+  border: 1px solid var(--border-fine);
+}
+
+.aa-brand-icon {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
+}
+
 /* Empeche les enfants Flex/Grid de pousser au-dela de l'ecran (320px+) */
 .grid > *,
 .flex > * {

@@ -151,8 +151,44 @@
     }
   });
 
+  /* 6. Intégration du logo officiel dans l'en-tête mobile et la barre latérale PC */
+  function injectBrandLogos() {
+    try {
+      var slots = document.querySelectorAll(
+        'aside > div:first-child > div:first-child, header button > div:first-child'
+      );
+      for (var i = 0; i < slots.length; i++) {
+        var slot = slots[i];
+        if (slot.getAttribute('data-aa-logo') === 'done') continue;
+        slot.setAttribute('data-aa-logo', 'done');
+        slot.classList.add('aa-brand-slot');
+        var img = document.createElement('img');
+        img.src = './assets/logo/logo-icone.png';
+        img.alt = 'AlerteArnaque Sénégal';
+        img.width = 40;
+        img.height = 40;
+        img.decoding = 'async';
+        img.className = 'aa-brand-icon';
+        slot.innerHTML = '';
+        slot.appendChild(img);
+      }
+    } catch (_) {
+      // Ignore DOM errors silently
+    }
+  }
+
+  function onDomChange() {
+    syncModalState();
+    injectBrandLogos();
+  }
+
   if (typeof MutationObserver !== 'undefined') {
-    var observer = new MutationObserver(syncModalState);
+    var observer = new MutationObserver(onDomChange);
     observer.observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', injectBrandLogos, { once: true });
+  } else {
+    injectBrandLogos();
   }
 })();
