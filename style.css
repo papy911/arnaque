@@ -1,0 +1,347 @@
+/* ==========================================================================
+   AlerteArnaque.sn — Feuille de style éditoriale & native mobile-first
+   Palette : Lagune profonde, Terre cuite & Papier sable
+   ========================================================================== */
+
+/* 1. VARIABLES CSS (:root) & MODE SOMBRE DEDIE
+   -------------------------------------------------------------------------- */
+:root {
+  /* Couleurs principales */
+  --bg-canvas: #faf7f2;
+  --bg-surface: #ffffff;
+  --bg-surface-alt: #f3ede4;
+  --bg-glass: rgba(250, 247, 242, 0.82);
+  --bg-glass-fallback: #faf7f2;
+
+  /* Couleur dominante & accents */
+  --brand: #0f4c5c;
+  --brand-deep: #093540;
+  --brand-soft: rgba(15, 76, 92, 0.1);
+  --accent: #d95d39;
+  --accent-soft: rgba(217, 93, 57, 0.14);
+  --vigilance: #e9b44c;
+  --vigilance-soft: rgba(233, 180, 76, 0.24);
+  --rose-soft: rgba(217, 93, 57, 0.1);
+
+  /* Textes & bordures (jamais de noir ou gris pur) */
+  --ink: #162429;
+  --ink-muted: #52646b;
+  --border-fine: rgba(22, 36, 41, 0.11);
+  --border-strong: rgba(15, 76, 92, 0.28);
+
+  /* Typographie */
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Rythme & transitions */
+  --ease-natural: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-card: 18px;
+  --radius-btn: 12px;
+  --shadow-subtle: 0 2px 10px rgba(22, 36, 41, 0.04);
+  --shadow-elevated: 0 12px 32px rgba(15, 76, 92, 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-canvas: #0b161a;
+    --bg-surface: #122329;
+    --bg-surface-alt: #182e36;
+    --bg-glass: rgba(11, 22, 26, 0.84);
+    --bg-glass-fallback: #0b161a;
+
+    --brand: #1c7c91;
+    --brand-deep: #0f4c5c;
+    --brand-soft: rgba(28, 124, 145, 0.22);
+    --accent: #eb724f;
+    --accent-soft: rgba(235, 114, 79, 0.22);
+    --vigilance: #f0c05a;
+    --vigilance-soft: rgba(240, 192, 90, 0.2);
+    --rose-soft: rgba(235, 114, 79, 0.16);
+
+    --ink: #eef3f5;
+    --ink-muted: #9eb1b8;
+    --border-fine: rgba(238, 243, 245, 0.12);
+    --border-strong: rgba(28, 124, 145, 0.42);
+
+    --shadow-subtle: 0 2px 12px rgba(0, 0, 0, 0.28);
+    --shadow-elevated: 0 16px 36px rgba(0, 0, 0, 0.45);
+  }
+}
+
+/* 2. BASE, FLUIDITE & ACCESSIBILITE
+   -------------------------------------------------------------------------- */
+html {
+  scroll-behavior: smooth;
+  overscroll-behavior-y: contain;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100dvh;
+  background-color: var(--bg-canvas) !important;
+  color: var(--ink) !important;
+  font-family: var(--font-body) !important;
+  line-height: 1.55;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: hidden;
+  /* Grain papier tres discret */
+  background-image: radial-gradient(rgba(15, 76, 92, 0.035) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+
+/* Empeche le zoom automatique sur iOS lors de la saisie */
+input,
+select,
+textarea {
+  font-size: 16px !important;
+  font-family: var(--font-body);
+}
+
+@media (min-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 0.9375rem !important;
+  }
+}
+
+/* Zones tactiles confortables (44x44 minimum sur mobile) */
+button,
+[role='button'],
+a {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 180ms var(--ease-natural),
+    opacity 180ms var(--ease-natural),
+    background-color 200ms var(--ease-natural),
+    border-color 200ms var(--ease-natural);
+}
+
+button:active,
+[role='button']:active {
+  transform: scale(0.97);
+}
+
+/* Focus clavier bien visible */
+:focus-visible {
+  outline: 2.5px solid var(--accent) !important;
+  outline-offset: 2px !important;
+}
+
+/* 3. TYPOGRAPHIE AVEC CARACTERE
+   -------------------------------------------------------------------------- */
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: var(--font-display) !important;
+  letter-spacing: -0.02em;
+}
+
+h1 {
+  font-size: clamp(1.55rem, 3.2vw, 2.45rem) !important;
+  line-height: 1.15 !important;
+}
+
+h2 {
+  font-size: clamp(1.125rem, 1.8vw, 1.375rem) !important;
+  line-height: 1.25 !important;
+}
+
+/* 4. COULEURS DE SURFACE, TEXTE & HARMONISATION THEME
+   -------------------------------------------------------------------------- */
+#root > div.min-h-screen {
+  min-height: 100dvh !important;
+  background-color: var(--bg-canvas) !important;
+  color: var(--ink) !important;
+}
+
+/* Cartes blanches -> surface adaptee light/dark avec bordure fine */
+.bg-white {
+  background-color: var(--bg-surface) !important;
+  border-color: var(--border-fine) !important;
+  box-shadow: var(--shadow-subtle);
+}
+
+.bg-slate-50,
+.bg-slate-50\/70,
+.bg-slate-100,
+.bg-slate-100\/80 {
+  background-color: var(--bg-surface-alt) !important;
+}
+
+.text-\[\#0D2626\],
+.text-slate-900,
+.text-slate-800 {
+  color: var(--ink) !important;
+}
+
+.text-slate-700,
+.text-slate-600,
+.text-slate-500 {
+  color: var(--ink-muted) !important;
+}
+
+.border-slate-200,
+.border-slate-200\/90,
+.border-slate-100,
+.border-slate-300 {
+  border-color: var(--border-fine) !important;
+}
+
+/* Ancrage Lagune (#0F4C5C) */
+.bg-\[\#069494\] {
+  background-color: var(--brand) !important;
+}
+
+.text-\[\#069494\] {
+  color: var(--brand) !important;
+}
+
+.border-\[\#069494\] {
+  border-color: var(--brand) !important;
+}
+
+aside.bg-\[\#069494\] {
+  background-color: var(--brand-deep) !important;
+  border-right-color: var(--border-fine) !important;
+}
+
+/* Accent Terre cuite (#D95D39) */
+.bg-\[\#FF8243\] {
+  background-color: var(--accent) !important;
+}
+
+/* Ocre solaire (#E9B44C) */
+.bg-\[\#FCE883\],
+.bg-\[\#FCE883\]\/70,
+.bg-\[\#FCE883\]\/60,
+.bg-\[\#FCE883\]\/50,
+.bg-\[\#FCE883\]\/35,
+.bg-\[\#FCE883\]\/25 {
+  background-color: var(--vigilance-soft) !important;
+  color: var(--ink) !important;
+}
+
+.text-\[\#FCE883\] {
+  color: var(--vigilance) !important;
+}
+
+/* Champs de formulaire en mode sombre */
+@media (prefers-color-scheme: dark) {
+  input,
+  select,
+  textarea {
+    background-color: var(--bg-surface-alt) !important;
+    color: var(--ink) !important;
+    border-color: var(--border-fine) !important;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--ink-muted) !important;
+  }
+
+  .bg-\[\#069494\] input,
+  .bg-\[\#069494\] select {
+    background-color: var(--bg-surface) !important;
+  }
+}
+
+/* 5. EN-TETE & TAB BAR TRANSLUCIDES (GLASS + SAFE AREAS)
+   -------------------------------------------------------------------------- */
+header {
+  background-color: var(--bg-glass-fallback) !important;
+  border-bottom: 1px solid var(--border-fine) !important;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+nav[aria-label='Navigation mobile'] {
+  background-color: var(--bg-glass-fallback) !important;
+  border-top: 1px solid var(--border-fine) !important;
+  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+@supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
+  header,
+  nav[aria-label='Navigation mobile'] {
+    background-color: var(--bg-glass) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
+    backdrop-filter: blur(18px) saturate(180%);
+  }
+}
+
+nav[aria-label='Navigation mobile'] button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* 6. MODALES EN BOTTOM SHEET SUR MOBILE
+   -------------------------------------------------------------------------- */
+@media (max-width: 639px) {
+  .fixed.inset-0.z-50 {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  .fixed.inset-0.z-50 > div {
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+    border-top-left-radius: 24px !important;
+    border-top-right-radius: 24px !important;
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    animation: sheetSlideUp 260ms var(--ease-natural) both;
+  }
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 7. DETAILS SOIGNES TABLETTE & PC
+   -------------------------------------------------------------------------- */
+@media (min-width: 1024px) {
+  main {
+    padding-left: 2rem !important;
+    padding-right: 2rem !important;
+  }
+
+  .rounded-2xl {
+    border-radius: var(--radius-card);
+  }
+
+  article.cursor-pointer:hover,
+  button.group:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-elevated);
+  }
+}
+
+/* 8. REDUCTION DE MOUVEMENT (ACCESSIBILITE)
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  button:active,
+  [role='button']:active {
+    transform: none;
+  }
+}
