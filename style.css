@@ -1,20 +1,19 @@
 /* ==========================================================================
-   AlerteArnaque.sn — Feuille de style éditoriale & native mobile-first
-   Palette : Lagune profonde, Terre cuite & Papier sable
+   AlerteArnaque.sn — Feuille de style mobile-first & iOS Safari hardened
+   Theme blanc clair, palette Lagune (#0F4C5C), Terre cuite (#D95D39) & Ocre
    ========================================================================== */
 
-/* 1. VARIABLES CSS (:root) — THEME CLAIR UNIQUEMENT
+/* 1. VARIABLES CSS (:root) — THEME BLANC CLAIR
    -------------------------------------------------------------------------- */
 :root {
   color-scheme: light;
-  /* Couleurs principales */
+
   --bg-canvas: #ffffff;
   --bg-surface: #ffffff;
   --bg-surface-alt: #f4f7f8;
-  --bg-glass: rgba(255, 255, 255, 0.85);
+  --bg-glass: rgba(255, 255, 255, 0.88);
   --bg-glass-fallback: #ffffff;
 
-  /* Couleur dominante & accents */
   --brand: #0f4c5c;
   --brand-deep: #093540;
   --brand-soft: rgba(15, 76, 92, 0.1);
@@ -24,71 +23,146 @@
   --vigilance-soft: rgba(233, 180, 76, 0.24);
   --rose-soft: rgba(217, 93, 57, 0.1);
 
-  /* Textes & bordures (jamais de noir ou gris pur) */
   --ink: #162429;
   --ink-muted: #52646b;
   --border-fine: rgba(22, 36, 41, 0.11);
   --border-strong: rgba(15, 76, 92, 0.28);
 
-  /* Typographie */
   --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
   --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 
-  /* Rythme & transitions */
   --ease-natural: cubic-bezier(0.22, 1, 0.36, 1);
   --radius-card: 18px;
   --radius-btn: 12px;
   --shadow-subtle: 0 2px 10px rgba(22, 36, 41, 0.04);
   --shadow-elevated: 0 12px 32px rgba(15, 76, 92, 0.12);
+  --tabbar-height: 4.5rem;
 }
 
-/* 2. BASE, FLUIDITE & ACCESSIBILITE
+/* 2. BOX-SIZING, ZERO DEBORDEMENT & BASE MOBILE
    -------------------------------------------------------------------------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 html {
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
   scroll-behavior: smooth;
-  overscroll-behavior-y: contain;
+  scroll-padding-bottom: calc(var(--tabbar-height) + 1.5rem + env(safe-area-inset-bottom, 0px));
   -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
 }
 
 body {
-  min-height: 100dvh;
-  background-color: var(--bg-canvas) !important;
-  color: var(--ink) !important;
-  font-family: var(--font-body) !important;
+  width: 100%;
+  max-width: 100%;
+  min-height: 100vh;
+  margin: 0;
+  overflow-x: hidden;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: contain;
+  background-color: var(--bg-canvas);
+  color: var(--ink);
+  font-family: var(--font-body);
   line-height: 1.55;
   -webkit-tap-highlight-color: transparent;
-  overflow-x: hidden;
-  /* Grain papier tres discret */
-  background-image: radial-gradient(rgba(15, 76, 92, 0.035) 1px, transparent 0);
+  background-image: radial-gradient(rgba(15, 76, 92, 0.03) 1px, transparent 0);
   background-size: 24px 24px;
 }
 
-/* Empeche le zoom automatique sur iOS lors de la saisie */
+@supports (min-height: 100dvh) {
+  body,
+  #root > div.min-h-screen {
+    min-height: 100dvh;
+  }
+}
+
+body.modal-open {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Medias fluides */
+img,
+svg,
+video,
+canvas,
+iframe {
+  max-width: 100%;
+  height: auto;
+}
+
+img {
+  display: block;
+  object-fit: cover;
+}
+
+/* Empeche les enfants Flex/Grid de pousser au-dela de l'ecran (320px+) */
+.grid > *,
+.flex > * {
+  min-width: 0;
+}
+
+p,
+h1,
+h2,
+h3,
+h4,
+span,
+a,
+.font-mono {
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+/* Conteneur principal : glissement vertical uniquement */
+main {
+  width: 100%;
+  touch-action: pan-y;
+  padding-inline: max(1rem, env(safe-area-inset-left, 0px)) max(1rem, env(safe-area-inset-right, 0px));
+}
+
+@media (max-width: 1023px) {
+  main {
+    padding-bottom: calc(var(--tabbar-height) + 2rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Champs >= 16px sur mobile pour eviter le zoom automatique iOS */
 input,
 select,
 textarea {
-  font-size: 16px !important;
+  font-size: 16px;
   font-family: var(--font-body);
+  touch-action: manipulation;
+  max-width: 100%;
 }
 
 @media (min-width: 640px) {
   input,
   select,
   textarea {
-    font-size: 0.9375rem !important;
+    font-size: 0.9375rem;
   }
 }
 
-/* Zones tactiles confortables (44x44 minimum sur mobile) */
+/* Zones tactiles confortables & retour instantane */
 button,
 [role='button'],
 a {
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   transition:
-    transform 180ms var(--ease-natural),
-    opacity 180ms var(--ease-natural),
-    background-color 200ms var(--ease-natural),
-    border-color 200ms var(--ease-natural);
+    transform 160ms var(--ease-natural),
+    opacity 160ms var(--ease-natural),
+    background-color 180ms var(--ease-natural),
+    border-color 180ms var(--ease-natural);
 }
 
 button:active,
@@ -96,10 +170,9 @@ button:active,
   transform: scale(0.97);
 }
 
-/* Focus clavier bien visible */
 :focus-visible {
-  outline: 2.5px solid var(--accent) !important;
-  outline-offset: 2px !important;
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* 3. TYPOGRAPHIE AVEC CARACTERE
@@ -109,32 +182,30 @@ h2,
 h3,
 h4,
 .font-display {
-  font-family: var(--font-display) !important;
+  font-family: var(--font-display);
   letter-spacing: -0.02em;
 }
 
 h1 {
-  font-size: clamp(1.55rem, 3.2vw, 2.45rem) !important;
-  line-height: 1.15 !important;
+  font-size: clamp(1.45rem, 3.2vw, 2.4rem);
+  line-height: 1.18;
 }
 
 h2 {
-  font-size: clamp(1.125rem, 1.8vw, 1.375rem) !important;
-  line-height: 1.25 !important;
+  font-size: clamp(1.1rem, 1.8vw, 1.35rem);
+  line-height: 1.25;
 }
 
-/* 4. COULEURS DE SURFACE, TEXTE & HARMONISATION THEME
+/* 4. SURFACES, TEXTES & PALETTE LAGUNE / TERRE CUITE
    -------------------------------------------------------------------------- */
 #root > div.min-h-screen {
-  min-height: 100dvh !important;
-  background-color: var(--bg-canvas) !important;
-  color: var(--ink) !important;
+  background-color: var(--bg-canvas);
+  color: var(--ink);
 }
 
-/* Cartes blanches -> surface adaptee light/dark avec bordure fine */
 .bg-white {
-  background-color: var(--bg-surface) !important;
-  border-color: var(--border-fine) !important;
+  background-color: var(--bg-surface);
+  border-color: var(--border-fine);
   box-shadow: var(--shadow-subtle);
 }
 
@@ -142,84 +213,85 @@ h2 {
 .bg-slate-50\/70,
 .bg-slate-100,
 .bg-slate-100\/80 {
-  background-color: var(--bg-surface-alt) !important;
+  background-color: var(--bg-surface-alt);
 }
 
 .text-\[\#0D2626\],
 .text-slate-900,
 .text-slate-800 {
-  color: var(--ink) !important;
+  color: var(--ink);
 }
 
 .text-slate-700,
 .text-slate-600,
 .text-slate-500 {
-  color: var(--ink-muted) !important;
+  color: var(--ink-muted);
 }
 
 .border-slate-200,
 .border-slate-200\/90,
 .border-slate-100,
 .border-slate-300 {
-  border-color: var(--border-fine) !important;
+  border-color: var(--border-fine);
 }
 
-/* Ancrage Lagune (#0F4C5C) */
 .bg-\[\#069494\] {
-  background-color: var(--brand) !important;
+  background-color: var(--brand);
 }
 
 .text-\[\#069494\] {
-  color: var(--brand) !important;
+  color: var(--brand);
 }
 
 .border-\[\#069494\] {
-  border-color: var(--brand) !important;
+  border-color: var(--brand);
 }
 
 aside.bg-\[\#069494\] {
-  background-color: var(--brand-deep) !important;
-  border-right-color: var(--border-fine) !important;
+  background-color: var(--brand-deep);
+  border-right-color: var(--border-fine);
 }
 
-/* Accent Terre cuite (#D95D39) */
 .bg-\[\#FF8243\] {
-  background-color: var(--accent) !important;
+  background-color: var(--accent);
 }
 
-/* Ocre solaire (#E9B44C) */
 .bg-\[\#FCE883\],
 .bg-\[\#FCE883\]\/70,
 .bg-\[\#FCE883\]\/60,
 .bg-\[\#FCE883\]\/50,
 .bg-\[\#FCE883\]\/35,
 .bg-\[\#FCE883\]\/25 {
-  background-color: var(--vigilance-soft) !important;
-  color: var(--ink) !important;
+  background-color: var(--vigilance-soft);
+  color: var(--ink);
 }
 
 .text-\[\#FCE883\] {
-  color: var(--vigilance) !important;
+  color: var(--vigilance);
 }
 
-/* 5. EN-TETE & TAB BAR TRANSLUCIDES (GLASS + SAFE AREAS)
+/* 5. EN-TETE & TAB BAR TRANSLUCIDES (GLASS + ZONES SURES IPHONE)
    -------------------------------------------------------------------------- */
 header {
-  background-color: var(--bg-glass-fallback) !important;
-  border-bottom: 1px solid var(--border-fine) !important;
+  background-color: var(--bg-glass-fallback);
+  border-bottom: 1px solid var(--border-fine);
   padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 nav[aria-label='Navigation mobile'] {
-  background-color: var(--bg-glass-fallback) !important;
-  border-top: 1px solid var(--border-fine) !important;
-  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px)) !important;
+  background-color: var(--bg-glass-fallback);
+  border-top: 1px solid var(--border-fine);
+  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 @supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
   header,
   nav[aria-label='Navigation mobile'] {
-    background-color: var(--bg-glass) !important;
+    background-color: var(--bg-glass);
     -webkit-backdrop-filter: blur(18px) saturate(180%);
     backdrop-filter: blur(18px) saturate(180%);
   }
@@ -230,28 +302,38 @@ nav[aria-label='Navigation mobile'] button {
   min-width: 44px;
 }
 
-/* 6. MODALES EN BOTTOM SHEET SUR MOBILE
+/* 6. MODALES EN BOTTOM SHEET SUR MOBILE & DEFILEMENT INTERNE ISOLE
    -------------------------------------------------------------------------- */
+.fixed.inset-0.z-50 > div {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  max-height: calc(92dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+
 @media (max-width: 639px) {
   .fixed.inset-0.z-50 {
-    align-items: flex-end !important;
-    padding: 0 !important;
+    align-items: flex-end;
+    padding: 0;
   }
 
   .fixed.inset-0.z-50 > div {
-    border-bottom-left-radius: 0 !important;
-    border-bottom-right-radius: 0 !important;
-    border-top-left-radius: 24px !important;
-    border-top-right-radius: 24px !important;
-    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
-    animation: sheetSlideUp 260ms var(--ease-natural) both;
+    width: 100%;
+    max-width: 100%;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    border-top-left-radius: 24px;
+    border-top-right-radius: 24px;
+    padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1.25rem, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+    animation: sheetSlideUp 240ms var(--ease-natural) both;
   }
 }
 
 @keyframes sheetSlideUp {
   from {
     opacity: 0;
-    transform: translateY(28px);
+    transform: translateY(24px);
   }
   to {
     opacity: 1;
@@ -259,12 +341,29 @@ nav[aria-label='Navigation mobile'] button {
   }
 }
 
-/* 7. DETAILS SOIGNES TABLETTE & PC
+/* Orientation paysage sur smartphone */
+@media (max-height: 520px) and (orientation: landscape) {
+  header > div {
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+  }
+
+  nav[aria-label='Navigation mobile'] {
+    padding-top: 0.25rem;
+    padding-bottom: calc(0.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .fixed.inset-0.z-50 > div {
+    max-height: 88dvh;
+  }
+}
+
+/* 7. TABLETTE & PC
    -------------------------------------------------------------------------- */
 @media (min-width: 1024px) {
   main {
-    padding-left: 2rem !important;
-    padding-right: 2rem !important;
+    padding-left: 2rem;
+    padding-right: 2rem;
   }
 
   .rounded-2xl {
@@ -278,7 +377,42 @@ nav[aria-label='Navigation mobile'] button {
   }
 }
 
-/* 8. REDUCTION DE MOUVEMENT (ACCESSIBILITE)
+/* 8. TOAST DISCRET DE CONFIRMATION (ARIA-LIVE)
+   -------------------------------------------------------------------------- */
+.aa-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--tabbar-height) + 1rem + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%) translateY(12px);
+  z-index: 60;
+  max-width: min(92vw, 380px);
+  padding: 0.65rem 1rem;
+  border-radius: 999px;
+  background-color: var(--brand-deep);
+  color: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: var(--shadow-elevated);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 200ms var(--ease-natural),
+    transform 200ms var(--ease-natural);
+}
+
+.aa-toast.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+@media (min-width: 1024px) {
+  .aa-toast {
+    bottom: 1.5rem;
+  }
+}
+
+/* 9. ACCESSIBILITE : REDUCTION DE MOUVEMENT
    -------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   html {
