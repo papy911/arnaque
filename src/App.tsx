@@ -1,27 +1,16 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { DesktopSidebar } from './components/DesktopSidebar';
 import { DisclaimerBanner } from './components/DisclaimerBanner';
 import { EmergencySOSModal } from './components/EmergencySOSModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { Navbar } from './components/Navbar';
+import { AIAssistantPage } from './pages/AIAssistantPage';
+import { AwarenessPage } from './pages/AwarenessPage';
+import { CommunityAlertsPage } from './pages/CommunityAlertsPage';
 import { HomeDashboardPage } from './pages/HomeDashboardPage';
-
-// Pages secondaires chargées à la demande (code splitting) pour un démarrage plus rapide
-const loadAssistant = () => import('./pages/AIAssistantPage');
-const loadAwareness = () => import('./pages/AwarenessPage');
-const loadAlerts = () => import('./pages/CommunityAlertsPage');
-const loadProfile = () => import('./pages/ProfilePage');
-const loadReport = () => import('./pages/ReportScamPage');
-const loadVerify = () => import('./pages/VerifyPage');
-
-const AIAssistantPage = lazy(() => loadAssistant().then((m) => ({ default: m.AIAssistantPage })));
-const AwarenessPage = lazy(() => loadAwareness().then((m) => ({ default: m.AwarenessPage })));
-const CommunityAlertsPage = lazy(() =>
-  loadAlerts().then((m) => ({ default: m.CommunityAlertsPage }))
-);
-const ProfilePage = lazy(() => loadProfile().then((m) => ({ default: m.ProfilePage })));
-const ReportScamPage = lazy(() => loadReport().then((m) => ({ default: m.ReportScamPage })));
-const VerifyPage = lazy(() => loadVerify().then((m) => ({ default: m.VerifyPage })));
+import { ProfilePage } from './pages/ProfilePage';
+import { ReportScamPage } from './pages/ReportScamPage';
+import { VerifyPage } from './pages/VerifyPage';
 import {
   confirmReportByIdentifier,
   loadCommunityAlerts,
@@ -73,20 +62,6 @@ export function App() {
       // Ignore storage quota errors
     }
   };
-
-  // Précharge les autres pages en arrière-plan dès que le navigateur est libre
-  useEffect(() => {
-    const preload = () => {
-      loadVerify();
-      loadReport();
-      loadAssistant();
-      loadAlerts();
-      loadAwareness();
-      loadProfile();
-    };
-    const id = window.setTimeout(preload, 300);
-    return () => window.clearTimeout(id);
-  }, []);
 
   const handleNavigate = (page: PageId) => {
     setCurrentPage(page);
@@ -151,13 +126,6 @@ export function App() {
         />
 
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
-          <Suspense
-            fallback={
-              <div className="flex justify-center py-20">
-                <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-[#069494]" />
-              </div>
-            }
-          >
         {currentPage === 'dashboard' && (
           <HomeDashboardPage
             reports={reports}
@@ -219,8 +187,7 @@ export function App() {
             onNavigate={handleNavigate}
           />
         )}
-        </Suspense>
-      </main>
+        </main>
 
         <footer className="mt-auto">
           <DisclaimerBanner language={language} />
