@@ -6,6 +6,7 @@
 /* 1. VARIABLES CSS (:root) — THEME CLAIR UNIQUEMENT
    -------------------------------------------------------------------------- */
 :root {
+  color-scheme: light;
   /* Couleurs principales */
   --bg-canvas: #ffffff;
   --bg-surface: #ffffff;
