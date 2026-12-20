@@ -3,15 +3,15 @@
    Palette : Lagune profonde, Terre cuite & Papier sable
    ========================================================================== */
 
-/* 1. VARIABLES CSS (:root) & MODE SOMBRE DEDIE
+/* 1. VARIABLES CSS (:root) — THEME CLAIR UNIQUEMENT
    -------------------------------------------------------------------------- */
 :root {
   /* Couleurs principales */
-  --bg-canvas: #faf7f2;
+  --bg-canvas: #ffffff;
   --bg-surface: #ffffff;
-  --bg-surface-alt: #f3ede4;
-  --bg-glass: rgba(250, 247, 242, 0.82);
-  --bg-glass-fallback: #faf7f2;
+  --bg-surface-alt: #f4f7f8;
+  --bg-glass: rgba(255, 255, 255, 0.85);
+  --bg-glass-fallback: #ffffff;
 
   /* Couleur dominante & accents */
   --brand: #0f4c5c;
@@ -39,33 +39,6 @@
   --radius-btn: 12px;
   --shadow-subtle: 0 2px 10px rgba(22, 36, 41, 0.04);
   --shadow-elevated: 0 12px 32px rgba(15, 76, 92, 0.12);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-canvas: #0b161a;
-    --bg-surface: #122329;
-    --bg-surface-alt: #182e36;
-    --bg-glass: rgba(11, 22, 26, 0.84);
-    --bg-glass-fallback: #0b161a;
-
-    --brand: #1c7c91;
-    --brand-deep: #0f4c5c;
-    --brand-soft: rgba(28, 124, 145, 0.22);
-    --accent: #eb724f;
-    --accent-soft: rgba(235, 114, 79, 0.22);
-    --vigilance: #f0c05a;
-    --vigilance-soft: rgba(240, 192, 90, 0.2);
-    --rose-soft: rgba(235, 114, 79, 0.16);
-
-    --ink: #eef3f5;
-    --ink-muted: #9eb1b8;
-    --border-fine: rgba(238, 243, 245, 0.12);
-    --border-strong: rgba(28, 124, 145, 0.42);
-
-    --shadow-subtle: 0 2px 12px rgba(0, 0, 0, 0.28);
-    --shadow-elevated: 0 16px 36px rgba(0, 0, 0, 0.45);
-  }
 }
 
 /* 2. BASE, FLUIDITE & ACCESSIBILITE
@@ -226,27 +199,6 @@ aside.bg-\[\#069494\] {
 
 .text-\[\#FCE883\] {
   color: var(--vigilance) !important;
-}
-
-/* Champs de formulaire en mode sombre */
-@media (prefers-color-scheme: dark) {
-  input,
-  select,
-  textarea {
-    background-color: var(--bg-surface-alt) !important;
-    color: var(--ink) !important;
-    border-color: var(--border-fine) !important;
-  }
-
-  input::placeholder,
-  textarea::placeholder {
-    color: var(--ink-muted) !important;
-  }
-
-  .bg-\[\#069494\] input,
-  .bg-\[\#069494\] select {
-    background-color: var(--bg-surface) !important;
-  }
 }
 
 /* 5. EN-TETE & TAB BAR TRANSLUCIDES (GLASS + SAFE AREAS)
