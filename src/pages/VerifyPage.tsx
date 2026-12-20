@@ -8,10 +8,10 @@ import {
   ThumbsUp,
   Volume2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { RiskBadge, ScamTypeBadge } from '../components/Badges';
 import { verifyIdentifier } from '../services/scamDatabase';
-import type { Language, PageId, ScamReport, VerificationResult } from '../types/scam';
+import type { Language, PageId, ScamReport } from '../types/scam';
 import { getWhatsAppShareUrl, speakText } from '../utils/citizenHelpers';
 
 interface VerifyPageProps {
@@ -39,24 +39,20 @@ export function VerifyPage({
   onReportIdentifier,
 }: VerifyPageProps) {
   const [query, setQuery] = useState(initialQuery);
+  const [checkedQuery, setCheckedQuery] = useState(initialQuery);
   const [confirmedNow, setConfirmedNow] = useState(false);
-  const [result, setResult] = useState<VerificationResult | null>(() =>
-    initialQuery ? verifyIdentifier(initialQuery, reports) : null
-  );
 
-  useEffect(() => {
-    if (initialQuery) {
-      setQuery(initialQuery);
-      setResult(verifyIdentifier(initialQuery, reports));
-    }
-  }, [initialQuery, reports]);
+  const result = useMemo(
+    () => (checkedQuery ? verifyIdentifier(checkedQuery, reports) : null),
+    [checkedQuery, reports]
+  );
 
   const handleVerify = (valueToCheck: string) => {
     const trimmed = valueToCheck.trim();
     if (!trimmed) return;
     setQuery(trimmed);
+    setCheckedQuery(trimmed);
     setConfirmedNow(false);
-    setResult(verifyIdentifier(trimmed, reports));
   };
 
   const handleSubmit = (e: React.FormEvent) => {

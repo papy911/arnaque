@@ -30,24 +30,49 @@ import {
 } from './services/scamDatabase';
 import type { CommunityAlert, Language, PageId, ScamReport, UserProfile } from './types/scam';
 
+const PROFILE_STORAGE_KEY = 'alerte_arnaque_sn_profile_v1';
+
+const DEFAULT_PROFILE: UserProfile = {
+  isAuthenticated: false,
+  name: 'Awa Ndiaye',
+  phone: '+221 77 654 32 10',
+  city: 'Dakar - Plateau',
+  email: 'awa.ndiaye@exemple.sn',
+  notificationsEnabled: true,
+  preferredLanguage: 'fr',
+};
+
+function loadInitialProfile(): UserProfile {
+  try {
+    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (raw) {
+      return { ...DEFAULT_PROFILE, ...(JSON.parse(raw) as Partial<UserProfile>) };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return DEFAULT_PROFILE;
+}
+
 export function App() {
   const [currentPage, setCurrentPage] = useState<PageId>('dashboard');
-  const [language, setLanguage] = useState<Language>('fr');
+  const [profile, setProfile] = useState<UserProfile>(() => loadInitialProfile());
+  const [language, setLanguage] = useState<Language>(profile.preferredLanguage);
   const [reports, setReports] = useState<ScamReport[]>(() => loadReports());
   const [alerts] = useState<CommunityAlert[]>(() => loadCommunityAlerts());
   const [verifyPrefill, setVerifyPrefill] = useState('');
   const [reportPrefill, setReportPrefill] = useState('');
   const [selectedAlert, setSelectedAlert] = useState<CommunityAlert | null>(null);
   const [sosOpen, setSosOpen] = useState(false);
-  const [profile, setProfile] = useState<UserProfile>({
-    isAuthenticated: false,
-    name: 'Awa Ndiaye',
-    phone: '+221 77 654 32 10',
-    city: 'Dakar - Plateau',
-    email: 'awa.ndiaye@exemple.sn',
-    notificationsEnabled: true,
-    preferredLanguage: 'fr',
-  });
+
+  const updateProfile = (next: UserProfile) => {
+    setProfile(next);
+    try {
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
 
   // Précharge les autres pages en arrière-plan dès que le navigateur est libre
   useEffect(() => {
@@ -100,7 +125,7 @@ export function App() {
   const toggleLanguage = () => {
     const next = language === 'fr' ? 'wo' : 'fr';
     setLanguage(next);
-    setProfile((prev) => ({ ...prev, preferredLanguage: next }));
+    updateProfile({ ...profile, preferredLanguage: next });
   };
 
   return (
@@ -158,6 +183,7 @@ export function App() {
 
         {currentPage === 'verify' && (
           <VerifyPage
+            key={verifyPrefill || 'verify-default'}
             reports={reports}
             language={language}
             initialQuery={verifyPrefill}
@@ -185,10 +211,10 @@ export function App() {
             profile={profile}
             reports={reports}
             language={language}
-            onUpdateProfile={setProfile}
+            onUpdateProfile={updateProfile}
             onChangeLanguage={(lang) => {
               setLanguage(lang);
-              setProfile((p) => ({ ...p, preferredLanguage: lang }));
+              updateProfile({ ...profile, preferredLanguage: lang });
             }}
             onNavigate={handleNavigate}
           />
