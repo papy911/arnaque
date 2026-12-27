@@ -1,0 +1,1530 @@
+import {
+  AlertOctagon,
+  ArrowLeft,
+  BookOpen,
+  Briefcase,
+  ClipboardPaste,
+  FileAudio,
+  FileText,
+  History,
+  Home,
+  ImagePlus,
+  KeyRound,
+  LayoutDashboard,
+  Mic,
+  MoreHorizontal,
+  PhoneIncoming,
+  PhoneOff,
+  QrCode,
+  RotateCcw,
+  Send,
+  Settings,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ActionRowButton } from './components/ActionRowButton';
+import { CallModeModal } from './components/CallModeModal';
+import { CitizenToolsModal, type CitizenToolId } from './components/CitizenToolsModal';
+import { DesktopDashboard } from './components/DesktopDashboard';
+import { EmergencyModal } from './components/EmergencyModal';
+import { OnboardingModal } from './components/OnboardingModal';
+import {
+  HistoryView,
+  type ServerAIStatus,
+  TopModals,
+  type TopModalTab,
+  TrainingView,
+} from './components/SecondaryModals';
+import { VerdictModal } from './components/VerdictModal';
+import { VigieSphere } from './components/VigieSphere';
+import { containsSensitiveDictation } from './engine/detectionEngine';
+import { FR_STRINGS } from './i18n/fr';
+import { type AppLang, t } from './i18n/i18n';
+import { runVigieAnalysis } from './services/aiClient';
+import { detectActiveCampaign, submitCommunityReport } from './services/communitySync';
+import {
+  type LiveVoiceSession,
+  type PresetVoiceId,
+  startGeminiLiveSession,
+} from './services/geminiLiveService';
+import {
+  addHistoryEntry,
+  addReportedNumber,
+  clearHistory,
+  deleteAllLocalData,
+  loadAIConsent,
+  loadAppLang,
+  loadCheckupScore,
+  loadCommunityReports,
+  loadDemoEnabled,
+  loadElderMode,
+  loadHistory,
+  loadLangChosen,
+  loadLiveVoice,
+  loadOnboardingDone,
+  loadReportedNumbers,
+  loadTheme,
+  loadTrainingMistakes,
+  loadTrainingStats,
+  loadTrustedPerson,
+  loadTtsRate,
+  recordTrainingMistake,
+  saveAIConsent,
+  saveAppLang,
+  saveCheckupScore,
+  saveDemoEnabled,
+  saveElderMode,
+  saveLangChosen,
+  saveLiveVoice,
+  saveOnboardingDone,
+  saveTheme,
+  saveTrainingStats,
+  saveTrustedPerson,
+  saveTtsRate,
+} from './services/localStore';
+import { startMicRecording, stopSpeaking, type MicSession } from './services/voiceService';
+import { playPromptAudio, repeatLastAudio, stopAllAudio } from './services/wolofAudioService';
+import type {
+  CommunityReport,
+  DemandeDetectee,
+  DetectionVerdict,
+  HistoryEntry,
+  SphereState,
+  TrustedPerson,
+} from './types/vigie';
+
+type BottomTab = 'verify' | 'training' | 'history';
+type ViewportTier = 'mobile' | 'tablet' | 'desktop';
+
+function getViewportTier(): ViewportTier {
+  if (typeof window === 'undefined') return 'mobile';
+  if (window.innerWidth >= 1024) return 'desktop';
+  if (window.innerWidth >= 600) return 'tablet';
+  return 'mobile';
+}
+
+export default function App() {
+  const [viewportTier, setViewportTier] = useState<ViewportTier>(() => getViewportTier());
+  const [bottomTab, setBottomTab] = useState<BottomTab>('verify');
+  const [topModal, setTopModal] = useState<TopModalTab>(null);
+  const [activeTool, setActiveTool] = useState<CitizenToolId>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  const [lang, setLang] = useState<AppLang>(() => loadAppLang());
+  const [langChosen, setLangChosen] = useState<boolean>(() => loadLangChosen());
+
+  const [sphereState, setSphereState] = useState<SphereState>('idle');
+  const [isLiveActive, setIsLiveActive] = useState(false);
+  const [isFallbackRecording, setIsFallbackRecording] = useState(false);
+  const [liveModeUsedForVerdict, setLiveModeUsedForVerdict] = useState(false);
+  const [userSubtitle, setUserSubtitle] = useState('');
+  const [vigieSubtitle, setVigieSubtitle] = useState('');
+  const [micNotice, setMicNotice] = useState('');
+  const [sensitiveAlert, setSensitiveAlert] = useState('');
+
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [draftText, setDraftText] = useState('');
+  const [confirmedDemands, setConfirmedDemands] = useState<DemandeDetectee[]>([]);
+  const [pendingAction, setPendingAction] = useState<{
+    text: string;
+    imageBase64?: string;
+    imageMimeType?: string;
+    source: HistoryEntry['source'];
+  } | null>(null);
+
+  const [verdict, setVerdict] = useState<DetectionVerdict | null>(null);
+  const [callModeOpen, setCallModeOpen] = useState(false);
+  const [emergencyOpen, setEmergencyOpen] = useState(false);
+  const [hasPendingRecovery, setHasPendingRecovery] = useState(false);
+  const [recoveryReminderPulse, setRecoveryReminderPulse] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(() => !loadOnboardingDone());
+  const [consentOpen, setConsentOpen] = useState(false);
+
+  const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory());
+  const [communityReports, setCommunityReports] = useState<CommunityReport[]>(() =>
+    loadCommunityReports()
+  );
+  const [reportedNumbers, setReportedNumbers] = useState<string[]>(() => loadReportedNumbers());
+  const [trustedPerson, setTrustedPerson] = useState<TrustedPerson>(() => loadTrustedPerson());
+  const [aiConsent, setAiConsent] = useState<'accepted' | 'declined' | null>(() => loadAIConsent());
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => loadTheme());
+  const [ttsRate, setTtsRate] = useState<number>(() => loadTtsRate());
+  const [liveVoice, setLiveVoice] = useState<PresetVoiceId>(() => loadLiveVoice());
+  const [elderMode, setElderMode] = useState<boolean>(() => loadElderMode());
+  const [demoEnabled, setDemoEnabled] = useState<boolean>(() => loadDemoEnabled());
+  const [checkupScore, setCheckupScore] = useState<number | null>(() => loadCheckupScore());
+  const [trainingStats, setTrainingStats] = useState(() => loadTrainingStats());
+  const [trainingMistakes, setTrainingMistakes] = useState<string[]>(() => loadTrainingMistakes());
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+  const [serverStatus, setServerStatus] = useState<ServerAIStatus>({
+    geminiConfigured: false,
+    groqConfigured: false,
+    geminiModel: 'gemini-3.1-flash-lite',
+    geminiLiveModel: 'gemini-3.8-live',
+    groqTextModel: 'openai/gpt-oss-120b',
+    groqSttModel: 'whisper-large-v3-turbo',
+    isLocalDev: false,
+  });
+
+  // 60fps audio refs shared with R3F shader
+  const audioLevelRef = useRef<number>(0);
+  const audioBarsRef = useRef<number[]>([0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]);
+  const liveSessionRef = useRef<LiveVoiceSession | null>(null);
+  const fallbackMicRef = useRef<MicSession | null>(null);
+  const isConnectingVoiceRef = useRef<boolean>(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  const isDark = theme === 'dark';
+  const effectiveTtsRate = elderMode ? Math.min(0.84, ttsRate) : ttsRate;
+
+  const refreshServerStatus = async () => {
+    try {
+      const resp = await fetch('/api/status');
+      if (resp.ok) {
+        const data = (await resp.json()) as ServerAIStatus;
+        setServerStatus(data);
+      }
+    } catch {
+      // Ignore offline status checks
+    }
+  };
+
+  useEffect(() => {
+    refreshServerStatus();
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => setViewportTier(getViewportTier());
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('elder-mode', elderMode);
+  }, [elderMode]);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // Periodic recovery reminder while app stays open and recovery steps aren't completed
+  useEffect(() => {
+    if (!hasPendingRecovery) {
+      setRecoveryReminderPulse(false);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setRecoveryReminderPulse((p) => !p);
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [hasPendingRecovery]);
+
+  const executeAnalysis = async (
+    payload: {
+      text: string;
+      imageBase64?: string;
+      imageMimeType?: string;
+      source: HistoryEntry['source'];
+    },
+    allowExternalAI: boolean,
+    extraConfirmed: DemandeDetectee[] = [],
+    fromLiveTool = false
+  ): Promise<DetectionVerdict> => {
+    setSensitiveAlert('');
+    setMicNotice('');
+    setPasteOpen(false);
+    if (!fromLiveTool) {
+      setSphereState('thinking');
+    }
+
+    const rawVerdict = await runVigieAnalysis({
+      text: payload.text,
+      imageBase64: payload.imageBase64,
+      imageMimeType: payload.imageMimeType,
+      allowExternalAI,
+      localReportedNumbers: reportedNumbers,
+      userConfirmed: extraConfirmed,
+    });
+
+    // Attach campaign detection ("Cette arnaque circule")
+    const campaign = detectActiveCampaign(rawVerdict, communityReports);
+    const enriched: DetectionVerdict = campaign
+      ? { ...rawVerdict, campaignAlert: campaign }
+      : rawVerdict;
+
+    const entry: HistoryEntry = {
+      id: `v-${Date.now()}`,
+      verdict: enriched,
+      source: payload.source,
+    };
+    setHistory(addHistoryEntry(entry));
+    setLiveModeUsedForVerdict(fromLiveTool);
+    setVerdict(enriched);
+    setSphereState(enriched.level);
+    return enriched;
+  };
+
+  const triggerAnalysisWithConsentCheck = (payload: {
+    text: string;
+    imageBase64?: string;
+    imageMimeType?: string;
+    source: HistoryEntry['source'];
+  }) => {
+    if (containsSensitiveDictation(payload.text)) {
+      setSensitiveAlert(t('err_sensitive', lang));
+      playPromptAudio(
+        'verdict_danger_code_secret',
+        t('err_sensitive', 'fr'),
+        lang,
+        effectiveTtsRate,
+        () => setSphereState('idle')
+      );
+      return;
+    }
+
+    setConfirmedDemands([]);
+
+    if (aiConsent === null) {
+      setPendingAction(payload);
+      setConsentOpen(true);
+      return;
+    }
+    executeAnalysis(payload, aiConsent === 'accepted', [], false);
+  };
+
+  // Phase 3 #1: Web Share Target from WhatsApp / SMS -> automatic analysis with zero extra gesture!
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const shared = [params.get('title'), params.get('text'), params.get('url')]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    if (shared) {
+      window.history.replaceState({}, '', window.location.pathname);
+      setDraftText(shared);
+      const consent = loadAIConsent();
+      executeAnalysis({ text: shared, source: 'text' }, consent === 'accepted', [], false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Fallback voice recording (WAV -> /api/transcribe -> /api/analyze -> SpeechSynthesis)
+  const startFallbackVoiceTurn = async (reasonBanner?: string) => {
+    if (reasonBanner) {
+      setMicNotice(reasonBanner);
+    }
+    try {
+      const session = await startMicRecording((level, bars) => {
+        audioLevelRef.current = level;
+        audioBarsRef.current = bars;
+      });
+      fallbackMicRef.current = session;
+      setIsFallbackRecording(true);
+      setSphereState('listening');
+    } catch {
+      setSphereState('idle');
+      setMicNotice(FR_STRINGS.micRefused);
+    }
+  };
+
+  // Phase 1 & 2: Voice-to-Voice Live Conversation (Gemini Live API + Ephemeral Token + Fallback)
+  const handleToggleVoiceConversation = async () => {
+    if (isConnectingVoiceRef.current) return;
+    setMicNotice('');
+    setSensitiveAlert('');
+    stopSpeaking();
+
+    // 1. End active Live session ("Terminer")
+    if (isLiveActive && liveSessionRef.current) {
+      liveSessionRef.current.stop();
+      liveSessionRef.current = null;
+      setIsLiveActive(false);
+      setSphereState(verdict ? verdict.level : 'idle');
+      audioLevelRef.current = 0;
+      return;
+    }
+
+    // 2. End active Fallback recording
+    if (isFallbackRecording && fallbackMicRef.current) {
+      setIsFallbackRecording(false);
+      setSphereState('thinking');
+      const { text, silent, error } = await fallbackMicRef.current.stop();
+      fallbackMicRef.current = null;
+      audioLevelRef.current = 0;
+
+      if (silent) {
+        setSphereState('idle');
+        setMicNotice(FR_STRINGS.micSilence);
+        return;
+      }
+      if (error || !text.trim()) {
+        setSphereState('idle');
+        setMicNotice(error || FR_STRINGS.micSilence);
+        return;
+      }
+      setUserSubtitle(text);
+      triggerAnalysisWithConsentCheck({ text, source: 'voice' });
+      return;
+    }
+
+    // Consent check before first external AI voice session
+    if (aiConsent === null) {
+      setPendingAction({ text: '__START_LIVE__', source: 'voice' });
+      setConsentOpen(true);
+      return;
+    }
+
+    // If user declined external AI or offline -> fallback mode message
+    if (aiConsent === 'declined' || !isOnline || !serverStatus.geminiConfigured) {
+      await startFallbackVoiceTurn(
+        !isOnline
+          ? 'Hors ligne : utilisation du mode vocal de secours.'
+          : aiConsent === 'declined'
+            ? 'Mode local actif : dictée de secours puis analyse par règles locales.'
+            : 'Clé Live absente : passage en mode vocal de secours.'
+      );
+      return;
+    }
+
+    // Start real-time Gemini Live voice-to-voice session
+    isConnectingVoiceRef.current = true;
+    setUserSubtitle('');
+    setVigieSubtitle('');
+    setSphereState('thinking');
+    try {
+      const live = await startGeminiLiveSession({
+        voice: liveVoice,
+        isElderMode: elderMode,
+        onStatusChange: (st) => {
+          if (st === 'connecting' || st === 'thinking') setSphereState('thinking');
+          else if (st === 'listening') setSphereState('listening');
+          else if (st === 'speaking') setSphereState('speaking');
+          else if (st === 'closed') {
+            setIsLiveActive(false);
+            setSphereState('idle');
+          }
+        },
+        onAudioFrame: (_src, level, bars) => {
+          audioLevelRef.current = level;
+          audioBarsRef.current = bars;
+        },
+        onSubtitle: (role, text) => {
+          if (role === 'user') {
+            if (containsSensitiveDictation(text)) {
+              liveSessionRef.current?.stop();
+              liveSessionRef.current = null;
+              setIsLiveActive(false);
+              setSensitiveAlert(t('err_sensitive', lang));
+              playPromptAudio('verdict_danger_code_secret', t('err_sensitive', 'fr'), lang, effectiveTtsRate);
+              return;
+            }
+            setUserSubtitle(text);
+          } else {
+            setVigieSubtitle(text);
+          }
+        },
+        onRunDetectionTool: async (contenu) => {
+          return await executeAnalysis(
+            { text: contenu, source: 'voice' },
+            true,
+            [],
+            true
+          );
+        },
+        onFallbackNeeded: (reason) => {
+          liveSessionRef.current = null;
+          setIsLiveActive(false);
+          setMicNotice(reason);
+          setSphereState('idle');
+        },
+      });
+      liveSessionRef.current = live;
+      setIsLiveActive(true);
+    } catch {
+      // Automatic seamless fallback to transcription + text + SpeechSynthesis
+      await startFallbackVoiceTurn(
+        'Quota Live ou réseau lent : bascule automatique en mode transcription + lecture vocale.'
+      );
+    } finally {
+      isConnectingVoiceRef.current = false;
+    }
+  };
+
+  const handleImageFile = (file: File, customLabel?: string) => {
+    if (file.size > 4 * 1024 * 1024) {
+      setMicNotice('Cette image dépasse 4 Mo. Choisis une capture plus légère.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const base64 = typeof reader.result === 'string' ? reader.result : '';
+      if (base64) {
+        triggerAnalysisWithConsentCheck({
+          text: customLabel || draftText.trim() || 'Capture d’écran envoyée.',
+          imageBase64: base64,
+          imageMimeType: file.type || 'image/jpeg',
+          source: 'image',
+        });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleDesktopDropFile = async (file: File) => {
+    if (file.type.startsWith('image/')) {
+      handleImageFile(file);
+      return;
+    }
+    if (file.type.startsWith('text/')) {
+      const txt = await file.text();
+      if (txt.trim()) {
+        triggerAnalysisWithConsentCheck({ text: txt.trim(), source: 'text' });
+      }
+      return;
+    }
+    if (file.type.startsWith('audio/') || /\.(ogg|opus|m4a|mp3|wav)$/i.test(file.name)) {
+      setActiveTool('voice_note');
+    }
+  };
+
+  const handleSelectLanguage = (next: AppLang) => {
+    setLang(next);
+    saveAppLang(next);
+    setLangChosen(true);
+    saveLangChosen();
+  };
+
+  const handleGoBack = () => {
+    stopAllAudio();
+    if (pasteOpen) return setPasteOpen(false);
+    if (moreOpen) return setMoreOpen(false);
+    if (callModeOpen) return setCallModeOpen(false);
+    if (emergencyOpen) return setEmergencyOpen(false);
+    if (activeTool) return setActiveTool(null);
+    if (topModal) return setTopModal(null);
+    if (verdict && verdict.level !== 'danger') return setVerdict(null);
+    if (bottomTab !== 'verify') return setBottomTab('verify');
+  };
+
+  const handleGoHome = () => {
+    stopAllAudio();
+    setPasteOpen(false);
+    setMoreOpen(false);
+    setCallModeOpen(false);
+    setEmergencyOpen(false);
+    setActiveTool(null);
+    setTopModal(null);
+    if (verdict && verdict.level !== 'danger') {
+      setVerdict(null);
+    }
+    setBottomTab('verify');
+    if (!isLiveActive) setSphereState('idle');
+  };
+
+  const statusMap = {
+    idle: {
+      label: isOnline ? t('status_idle', lang) : t('status_offline', lang),
+      cls: 'border-slate-300 bg-white text-[#0B192C]',
+      Icon: Sparkles,
+    },
+    listening: {
+      label: t('status_listening', lang),
+      cls: 'border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]',
+      Icon: Mic,
+    },
+    thinking: {
+      label: t('status_thinking', lang),
+      cls: 'border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]',
+      Icon: Sparkles,
+    },
+    speaking: {
+      label: t('status_speaking', lang),
+      cls: 'border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]',
+      Icon: Sparkles,
+    },
+    safe: {
+      label: t('verdict_safe_word', lang),
+      cls: 'border-[#15803D] bg-green-50 text-[#15803D]',
+      Icon: ShieldCheck,
+    },
+    caution: {
+      label: t('verdict_caution_word', lang),
+      cls: 'border-[#C2410C] bg-orange-50 text-[#C2410C]',
+      Icon: ShieldAlert,
+    },
+    danger: {
+      label: t('verdict_danger_word', lang),
+      cls: 'border-[#B91C1C] bg-red-50 text-[#B91C1C]',
+      Icon: AlertOctagon,
+    },
+  }[sphereState];
+
+  const StatusIcon = statusMap.Icon;
+
+  const citizenToolButtons: Array<{ id: Exclude<CitizenToolId, null>; label: string; Icon: typeof QrCode }> = [
+    { id: 'qr', label: t('more_qr', lang), Icon: QrCode },
+    { id: 'voice_note', label: t('more_voicenote', lang), Icon: FileAudio },
+    { id: 'seller_job', label: t('more_seller', lang), Icon: Briefcase },
+    { id: 'checkup', label: t('more_phone_check', lang), Icon: Shield },
+    { id: 'family_guide', label: t('more_secret_word', lang), Icon: KeyRound },
+    { id: 'fact_sheets', label: t('more_sheets', lang), Icon: FileText },
+  ];
+
+  // Écran d'accueil ultra-simple :
+  // Sphère, question courte, micro géant « Appuie et parle »,
+  // 2 boutons « Message » et « Photo », bouton rouge « Au secours », et « Plus ».
+  const renderVoiceAssistantCore = (compactForDesktop = false) => (
+    <div className="flex w-full flex-col items-stretch text-left">
+      <div
+        aria-live="polite"
+        className={`vigie-meta inline-flex self-start items-center gap-2 rounded-full border px-4 py-1.5 font-semibold ${statusMap.cls}`}
+      >
+        <StatusIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
+        <span>{statusMap.label}</span>
+      </div>
+
+      <div className="my-1 flex justify-center">
+        <VigieSphere
+          state={sphereState}
+          audioLevelRef={audioLevelRef}
+          audioBarsRef={audioBarsRef}
+          reducedMotion={reducedMotion}
+          onTapSphere={handleToggleVoiceConversation}
+        />
+      </div>
+
+      {/* Sous-titres en direct si une conversation vocale est active */}
+      {(userSubtitle || vigieSubtitle) && (
+        <div className="mb-3 w-full space-y-2 text-left">
+          {userSubtitle && (
+            <div className="vigie-meta ml-auto max-w-[90%] rounded-2xl bg-[#1D4ED8] px-4 py-2.5 text-white">
+              {userSubtitle}
+            </div>
+          )}
+          {vigieSubtitle && (
+            <div className="vigie-meta mr-auto max-w-[92%] rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-[#0B192C]">
+              {vigieSubtitle}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="flex items-start justify-between gap-2">
+        <h1 className={compactForDesktop ? 'vigie-title text-[#0B192C]' : 'vigie-title text-[#0B192C]'}>
+          {t('home_question', lang)}
+        </h1>
+        <button
+          type="button"
+          aria-label="Écouter la question"
+          onClick={() => playPromptAudio('home_welcome', t('home_question', 'fr'), lang, effectiveTtsRate)}
+          className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl bg-[#EFF3F8] text-[#0B192C] hover:bg-blue-100 cursor-pointer"
+        >
+          <RotateCcw className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Erreur = une phrase simple + bouton « Réessayer » */}
+      {sensitiveAlert && (
+        <div
+          role="alert"
+          className="mt-3 space-y-2 rounded-2xl border-2 border-[#B91C1C] bg-red-50 p-4 text-left text-[#B91C1C]"
+        >
+          <p className="vigie-body font-semibold">{sensitiveAlert}</p>
+          <button
+            type="button"
+            onClick={() => setSensitiveAlert('')}
+            className="vigie-meta min-h-[44px] rounded-xl bg-[#B91C1C] px-4 font-semibold text-white cursor-pointer"
+          >
+            {t('btn_retry', lang)}
+          </button>
+        </div>
+      )}
+
+      {micNotice && (
+        <div
+          role="status"
+          className="mt-3 space-y-2 rounded-2xl border-2 border-[#C2410C] bg-orange-50 p-4 text-left text-[#0B192C]"
+        >
+          <p className="vigie-body">{micNotice}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setMicNotice('');
+              handleToggleVoiceConversation();
+            }}
+            className="vigie-meta min-h-[44px] rounded-xl bg-[#1D4ED8] px-4 font-semibold text-white cursor-pointer"
+          >
+            {t('btn_retry', lang)}
+          </button>
+        </div>
+      )}
+
+      <div className="mt-4 flex flex-col gap-3">
+        {/* 1. Micro géant : « Appuie et parle » */}
+        <ActionRowButton
+          icon={
+            isLiveActive || isFallbackRecording ? (
+              <PhoneOff className="h-7 w-7" />
+            ) : (
+              <Mic className="h-7 w-7" />
+            )
+          }
+          label={
+            isLiveActive || isFallbackRecording
+              ? t('btn_stop', lang)
+              : t('btn_speak', lang)
+          }
+          audioId="btn_speak"
+          audioFrText={t('btn_speak', 'fr')}
+          lang={lang}
+          ttsRate={effectiveTtsRate}
+          variant={isLiveActive || isFallbackRecording ? 'danger' : 'primary'}
+          size="xl"
+          onClick={handleToggleVoiceConversation}
+        />
+
+        {/* 2. Deux boutons : « Message » et « Photo » */}
+        <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+          <ActionRowButton
+            icon={<ClipboardPaste className="h-6 w-6 text-[#1D4ED8]" />}
+            label={t('btn_message', lang)}
+            audioId="btn_message"
+            audioFrText="Coller un message écrit"
+            lang={lang}
+            ttsRate={effectiveTtsRate}
+            variant="surface"
+            onClick={() => setPasteOpen(true)}
+          />
+
+          <ActionRowButton
+            icon={<ImagePlus className="h-6 w-6 text-[#1D4ED8]" />}
+            label={t('btn_photo', lang)}
+            audioId="btn_photo"
+            audioFrText="Envoyer une photo"
+            lang={lang}
+            ttsRate={effectiveTtsRate}
+            variant="surface"
+            onClick={() => fileInputRef.current?.click()}
+          />
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleImageFile(f);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
+        </div>
+
+        {/* 3. Bouton rouge : « Au secours » */}
+        <ActionRowButton
+          icon={<AlertOctagon className="h-6 w-6" />}
+          label={t('btn_help', lang)}
+          audioId="btn_help"
+          audioFrText="Au secours : j’ai déjà payé ou donné mon code"
+          lang={lang}
+          ttsRate={effectiveTtsRate}
+          variant="danger"
+          onClick={() => setEmergencyOpen(true)}
+        />
+
+        {/* 4. Tout le reste dans « Plus » */}
+        {!compactForDesktop && (
+          <ActionRowButton
+            icon={<MoreHorizontal className="h-6 w-6 text-[#1D4ED8]" />}
+            label={t('btn_more', lang)}
+            audioId="btn_more"
+            audioFrText="Plus d’outils"
+            lang={lang}
+            ttsRate={effectiveTtsRate}
+            variant="subtle"
+            onClick={() => setMoreOpen(true)}
+          />
+        )}
+      </div>
+    </div>
+  );
+
+  const inlineVerdictProps = {
+    verdict,
+    trustedPerson,
+    ttsRate: effectiveTtsRate,
+    lang,
+    suppressAutoVoice: liveModeUsedForVerdict,
+    onClose: () => {
+      setVerdict(null);
+      if (!isLiveActive) setSphereState('idle');
+    },
+    onReportNumberLocally: (phone: string) => {
+      setReportedNumbers(addReportedNumber(phone));
+    },
+    onReportToCommunity: async (v: DetectionVerdict) => {
+      await submitCommunityReport(v);
+      setCommunityReports(loadCommunityReports());
+    },
+    onAnswerMissingInfo: (answerText: string, confirmedDemand?: DemandeDetectee) => {
+      if (!verdict) return;
+      const nextConfirmed = confirmedDemand
+        ? [...confirmedDemands, confirmedDemand]
+        : confirmedDemands;
+      setConfirmedDemands(nextConfirmed);
+      const combined = `${verdict.prepared.originalText}\nRéponse : ${answerText}`;
+      executeAnalysis({ text: combined, source: 'text' }, aiConsent === 'accepted', nextConfirmed, false);
+    },
+    onSpeechStateChange: (speaking: boolean, level: number) => {
+      if (isLiveActive) return;
+      audioLevelRef.current = level;
+      if (speaking) setSphereState('speaking');
+      else if (verdict) setSphereState(verdict.level);
+      else setSphereState('idle');
+    },
+  };
+
+  return (
+    <div
+      className={`flex min-h-[100dvh] flex-col ${
+        isDark ? 'bg-slate-950 text-slate-100' : 'bg-[#f7f8fa] text-slate-900'
+      }`}
+    >
+      {/* Active Recovery Reminder Banner while app stays open */}
+      {hasPendingRecovery && (
+        <button
+          type="button"
+          onClick={() => setEmergencyOpen(true)}
+          className={`no-print flex w-full items-center justify-center gap-2 px-4 py-2.5 text-base font-extrabold text-white cursor-pointer ${
+            recoveryReminderPulse ? 'bg-orange-600' : 'bg-red-700'
+          }`}
+        >
+          <AlertOctagon className="h-4 w-4 shrink-0" />
+          <span>
+            Récupération en cours : clique ici pour poursuivre tes démarches minutées
+          </span>
+        </button>
+      )}
+
+      {/* =====================================================================
+          PC LAYOUT (>= 1024px) : Left Sidebar + Center Dashboard + Right Voice Panel
+          ===================================================================== */}
+      {viewportTier === 'desktop' ? (
+        <div className="flex min-h-[100dvh] flex-1">
+          {/* Left Sidebar */}
+          <aside
+            className={`no-print flex w-64 shrink-0 flex-col justify-between border-r p-4 ${
+              isDark ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-white'
+            }`}
+          >
+            <div className="space-y-6">
+              <div className="flex items-center gap-3 px-2">
+                <img
+                  src="./assets/logo/logo-icone.png"
+                  alt="Vigie"
+                  width={40}
+                  height={40}
+                  className="h-10 w-10 rounded-xl border border-slate-200 bg-white object-contain p-0.5"
+                />
+                <div>
+                  <span className="block text-xl font-extrabold leading-none">Vigie</span>
+                  <span className="vigie-meta text-slate-600">Assistant vocal</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleGoBack}
+                  className="vigie-meta flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-2 font-semibold text-[#0B192C] cursor-pointer"
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                  <span>{t('nav_back', lang)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGoHome}
+                  className="vigie-meta flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-2 font-semibold text-[#0B192C] cursor-pointer"
+                >
+                  <Home className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />
+                  <span>{t('nav_home', lang)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => repeatLastAudio()}
+                  className="vigie-meta flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-[#EFF3F8] px-2 font-semibold text-[#0B192C] cursor-pointer"
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  <span>{t('nav_repeat', lang)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectLanguage(lang === 'fr' ? 'wo' : 'fr')}
+                  className="vigie-meta flex min-h-[44px] items-center justify-center rounded-xl border border-[#1D4ED8] bg-white px-2 font-bold text-[#1D4ED8] cursor-pointer"
+                >
+                  {lang === 'fr' ? 'FR / WO' : 'WO / FR'}
+                </button>
+              </div>
+
+              <nav aria-label="Menu PC" className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => setBottomTab('verify')}
+                  className={`flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 text-base font-bold cursor-pointer ${
+                    bottomTab === 'verify'
+                      ? 'bg-blue-600 text-white'
+                      : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <LayoutDashboard className="h-5 w-5" />
+                  <span>Tableau de bord</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setBottomTab('training')}
+                  className={`flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 text-base font-bold cursor-pointer ${
+                    bottomTab === 'training'
+                      ? 'bg-blue-600 text-white'
+                      : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <BookOpen className="h-5 w-5" />
+                  <span>M’entraîner</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setBottomTab('history')}
+                  className={`flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 text-base font-bold cursor-pointer ${
+                    bottomTab === 'history'
+                      ? 'bg-blue-600 text-white'
+                      : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <History className="h-5 w-5" />
+                  <span>Bilan & Communauté</span>
+                </button>
+              </nav>
+
+              <div className="space-y-1 border-t border-slate-200 pt-4 dark:border-slate-800">
+                <p className="px-2 text-base font-extrabold  opacity-60">
+                  Outils de protection
+                </p>
+                {citizenToolButtons.map(({ id, label, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTool(id)}
+                    className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-base font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Icon className="h-4 w-4 text-blue-600" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setTopModal('trusted')}
+                className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-base font-bold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Users className="h-4 w-4 text-blue-600" />
+                <span>Cercle familial</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTopModal('settings')}
+                className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-base font-bold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Settings className="h-4 w-4" />
+                <span>Réglages & Voix</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setEmergencyOpen(true)}
+                className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-red-600 px-3 text-base font-extrabold text-white hover:bg-red-700 cursor-pointer"
+              >
+                <AlertOctagon className="h-4 w-4 shrink-0" />
+                <span>Urgence : déjà victime</span>
+              </button>
+            </div>
+          </aside>
+
+          {/* Center Dashboard / View */}
+          <main className="min-w-0 flex-1 overflow-y-auto p-6">
+            {bottomTab === 'verify' && (
+              <DesktopDashboard
+                isDark={isDark}
+                realHistory={history}
+                communityReports={communityReports}
+                demoEnabled={demoEnabled}
+                onToggleDemo={() => {
+                  const next = !demoEnabled;
+                  setDemoEnabled(next);
+                  saveDemoEnabled(next);
+                }}
+                selectedVerdict={verdict}
+                onSelectVerdict={(v) => {
+                  setLiveModeUsedForVerdict(true);
+                  setVerdict(v);
+                  setSphereState(v.level);
+                }}
+                onDropFile={handleDesktopDropFile}
+                onPasteAnalyze={(txt) =>
+                  triggerAnalysisWithConsentCheck({ text: txt, source: 'text' })
+                }
+              />
+            )}
+
+            {bottomTab === 'training' && (
+              <TrainingView
+                isDark={isDark}
+                ttsRate={effectiveTtsRate}
+                trainingStats={trainingStats}
+                trainingMistakes={trainingMistakes}
+                onRecordTraining={(isCorrect, topic) => {
+                  const next = {
+                    answered: trainingStats.answered + 1,
+                    correct: trainingStats.correct + (isCorrect ? 1 : 0),
+                  };
+                  setTrainingStats(next);
+                  saveTrainingStats(next);
+                  if (!isCorrect && topic) {
+                    setTrainingMistakes(recordTrainingMistake(topic));
+                  }
+                }}
+              />
+            )}
+
+            {bottomTab === 'history' && (
+              <HistoryView
+                isDark={isDark}
+                history={history}
+                trainingMistakes={trainingMistakes}
+                communityReports={communityReports}
+                onUpdateCommunityReports={setCommunityReports}
+                onClearHistory={() => setHistory(clearHistory())}
+                onSelectHistory={(entry) => {
+                  setLiveModeUsedForVerdict(true);
+                  setVerdict(entry.verdict);
+                  setSphereState(entry.verdict.level);
+                }}
+              />
+            )}
+          </main>
+
+          {/* Right Dedicated Voice Assistant & Verdict Inspector Panel */}
+          <section
+            aria-label="Assistant vocal en direct"
+            className={`no-print flex w-[390px] shrink-0 flex-col gap-5 overflow-y-auto border-l p-5 ${
+              isDark ? 'border-slate-800 bg-slate-900/70' : 'border-slate-200 bg-white'
+            }`}
+          >
+            {renderVoiceAssistantCore(true)}
+
+            {verdict && verdict.level !== 'danger' && (
+              <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
+                <VerdictModal {...inlineVerdictProps} inlinePanel />
+              </div>
+            )}
+          </section>
+        </div>
+      ) : (
+        /* =====================================================================
+           MOBILE (< 600px) & TABLET (600..1023px 2-Column) LAYOUTS
+           ===================================================================== */
+        <>
+          <header className="sticky top-0 z-30 border-b border-slate-200 bg-white px-3 py-2">
+            <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleGoBack}
+                  aria-label={t('nav_back', lang)}
+                  className="vigie-meta flex min-h-[44px] items-center gap-1.5 rounded-xl px-2.5 font-semibold text-[#0B192C] hover:bg-[#EFF3F8] cursor-pointer"
+                >
+                  <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+                  <span className="hidden sm:inline">{t('nav_back', lang)}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleGoHome}
+                  aria-label={t('nav_home', lang)}
+                  className="vigie-meta flex min-h-[44px] items-center gap-1.5 rounded-xl px-2.5 font-semibold text-[#0B192C] hover:bg-[#EFF3F8] cursor-pointer"
+                >
+                  <Home className="h-5 w-5 text-[#1D4ED8]" aria-hidden="true" />
+                  <span className="hidden sm:inline">{t('nav_home', lang)}</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {!isOnline && (
+                  <span
+                    aria-label="Hors ligne"
+                    className="flex min-h-[44px] items-center justify-center rounded-xl bg-orange-50 px-2.5 text-[#C2410C]"
+                  >
+                    <WifiOff className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => repeatLastAudio()}
+                  aria-label={t('nav_repeat', lang)}
+                  className="vigie-meta flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#EFF3F8] px-3 font-semibold text-[#0B192C] hover:bg-blue-100 cursor-pointer"
+                >
+                  <RotateCcw className="h-5 w-5" aria-hidden="true" />
+                  <span>{t('nav_repeat', lang)}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectLanguage(lang === 'fr' ? 'wo' : 'fr')}
+                  aria-label="Changer la langue Français ou Wolof"
+                  className="vigie-meta flex min-h-[44px] items-center rounded-xl border border-[#1D4ED8] bg-white px-3 font-bold text-[#1D4ED8] cursor-pointer"
+                >
+                  {lang === 'fr' ? 'FR / WO' : 'WO / FR'}
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-10 pt-4">
+            {bottomTab === 'verify' &&
+              (viewportTier === 'tablet' ? (
+                /* TABLET (600–1023px): Two columns — Conversation left, Verdict & Proofs right */
+                <div className="grid flex-1 grid-cols-2 items-start gap-6">
+                  <div>{renderVoiceAssistantCore(false)}</div>
+                  <div className="sticky top-4">
+                    {verdict && verdict.level !== 'danger' ? (
+                      <VerdictModal {...inlineVerdictProps} inlinePanel />
+                    ) : (
+                      <div
+                        className={`rounded-3xl border p-6 text-left ${
+                          isDark
+                            ? 'border-slate-800 bg-slate-900 text-slate-200'
+                            : 'border-slate-200 bg-white text-slate-700'
+                        }`}
+                      >
+                        <h2 className="text-lg font-extrabold">Verdict et preuves</h2>
+                        <p className="mt-2 text-base opacity-80">
+                          Parle à Vigie, colle un message ou envoie une capture à gauche : le
+                          verdict détaillé, les extraits surlignés et les actions s’afficheront ici.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* MOBILE (< 600px): Single thumb-friendly column */
+                renderVoiceAssistantCore(false)
+              ))}
+
+            {bottomTab === 'training' && (
+              <TrainingView
+                isDark={isDark}
+                ttsRate={effectiveTtsRate}
+                trainingStats={trainingStats}
+                trainingMistakes={trainingMistakes}
+                onRecordTraining={(isCorrect, topic) => {
+                  const next = {
+                    answered: trainingStats.answered + 1,
+                    correct: trainingStats.correct + (isCorrect ? 1 : 0),
+                  };
+                  setTrainingStats(next);
+                  saveTrainingStats(next);
+                  if (!isCorrect && topic) {
+                    setTrainingMistakes(recordTrainingMistake(topic));
+                  }
+                }}
+              />
+            )}
+
+            {bottomTab === 'history' && (
+              <HistoryView
+                isDark={isDark}
+                history={history}
+                trainingMistakes={trainingMistakes}
+                communityReports={communityReports}
+                onUpdateCommunityReports={setCommunityReports}
+                onClearHistory={() => setHistory(clearHistory())}
+                onSelectHistory={(entry) => {
+                  setLiveModeUsedForVerdict(false);
+                  setVerdict(entry.verdict);
+                  setSphereState(entry.verdict.level);
+                }}
+              />
+            )}
+          </main>
+        </>
+      )}
+
+      {/* Tiroir « Plus d’outils » : regroupe tout le reste pour garder l'accueil simple */}
+      {moreOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#0B192C]/60 p-0 sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('more_title', lang)}
+        >
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-200 bg-[#F7F8FA] p-5 text-left text-[#0B192C] shadow-2xl sm:rounded-3xl">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+              <h2 className="vigie-title">{t('more_title', lang)}</h2>
+              <button
+                type="button"
+                onClick={() => setMoreOpen(false)}
+                aria-label={t('btn_close', lang)}
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white border border-slate-300 text-[#0B192C] cursor-pointer"
+              >
+                <X className="h-6 w-6" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-2.5">
+              <ActionRowButton
+                icon={<PhoneIncoming className="h-6 w-6 text-[#1D4ED8]" />}
+                label={t('more_call', lang)}
+                lang={lang}
+                ttsRate={effectiveTtsRate}
+                onClick={() => {
+                  setMoreOpen(false);
+                  setCallModeOpen(true);
+                }}
+              />
+              <ActionRowButton
+                icon={<BookOpen className="h-6 w-6 text-[#1D4ED8]" />}
+                label={t('more_training', lang)}
+                lang={lang}
+                ttsRate={effectiveTtsRate}
+                onClick={() => {
+                  setMoreOpen(false);
+                  setBottomTab('training');
+                }}
+              />
+              <ActionRowButton
+                icon={<History className="h-6 w-6 text-[#1D4ED8]" />}
+                label={t('more_history', lang)}
+                lang={lang}
+                ttsRate={effectiveTtsRate}
+                onClick={() => {
+                  setMoreOpen(false);
+                  setBottomTab('history');
+                }}
+              />
+              <ActionRowButton
+                icon={<Users className="h-6 w-6 text-[#1D4ED8]" />}
+                label={t('more_family', lang)}
+                lang={lang}
+                ttsRate={effectiveTtsRate}
+                onClick={() => {
+                  setMoreOpen(false);
+                  setTopModal('trusted');
+                }}
+              />
+              <ActionRowButton
+                icon={<Settings className="h-6 w-6 text-[#1D4ED8]" />}
+                label={t('more_settings', lang)}
+                lang={lang}
+                ttsRate={effectiveTtsRate}
+                onClick={() => {
+                  setMoreOpen(false);
+                  setTopModal('settings');
+                }}
+              />
+              {citizenToolButtons.map(({ id, label, Icon }) => (
+                <ActionRowButton
+                  key={id}
+                  icon={<Icon className="h-6 w-6 text-[#1D4ED8]" />}
+                  label={label}
+                  lang={lang}
+                  ttsRate={effectiveTtsRate}
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setActiveTool(id);
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Paste / Keyboard Modal */}
+      {pasteOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Coller un message"
+        >
+          <div
+            className={`w-full max-w-lg rounded-t-3xl border p-6 shadow-2xl sm:rounded-3xl ${
+              isDark
+                ? 'border-slate-700 bg-slate-900 text-slate-100'
+                : 'border-slate-200 bg-white text-slate-900'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-extrabold">Colle ou écris le message</h2>
+              <button
+                type="button"
+                onClick={() => setPasteOpen(false)}
+                aria-label="Fermer"
+                className={`flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl cursor-pointer ${
+                  isDark ? 'bg-slate-800 text-slate-200' : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                <X className="h-6 w-6" />
+              </button>
+            </div>
+
+            <textarea
+              rows={5}
+              value={draftText}
+              onChange={(e) => {
+                const val = e.target.value;
+                setDraftText(val);
+                if (containsSensitiveDictation(val)) {
+                  setSensitiveAlert(FR_STRINGS.sensitiveWarning);
+                } else {
+                  setSensitiveAlert('');
+                }
+              }}
+              placeholder="Colle ici le SMS, message WhatsApp, lien ou numéro à vérifier…"
+              className={`mt-4 w-full rounded-2xl border p-4 text-base ${
+                isDark
+                  ? 'border-slate-700 bg-slate-800 text-white placeholder:text-slate-400'
+                  : 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-400'
+              }`}
+            />
+
+            {sensitiveAlert && (
+              <p className="mt-2 text-base font-bold text-red-600">{sensitiveAlert}</p>
+            )}
+
+            <button
+              type="button"
+              disabled={!draftText.trim() || !!sensitiveAlert}
+              onClick={() =>
+                triggerAnalysisWithConsentCheck({ text: draftText.trim(), source: 'text' })
+              }
+              className="mt-4 flex min-h-[58px] w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-6 text-lg font-bold text-white hover:bg-blue-700 disabled:opacity-40 cursor-pointer"
+            >
+              <Send className="h-5 w-5" />
+              <span>Vérifier maintenant</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* First-Analysis AI Consent Modal (voices & messages notice for Google Free Tier) */}
+      {consentOpen && pendingAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={FR_STRINGS.consent.title}
+        >
+          <div
+            className={`w-full max-w-md rounded-3xl border p-6 shadow-2xl space-y-4 ${
+              isDark
+                ? 'border-slate-700 bg-slate-900 text-slate-100'
+                : 'border-slate-200 bg-white text-slate-900'
+            }`}
+          >
+            <h2 className="text-xl font-extrabold">{FR_STRINGS.consent.title}</h2>
+            <p className="text-base leading-relaxed opacity-90">
+              Ta voix, ton message ou ta capture (sans tes codes secrets ni tes numéros) sont
+              envoyés à l’offre gratuite de Google Gemini, qui peut les utiliser pour améliorer ses
+              produits.
+            </p>
+
+            <div className="space-y-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  saveAIConsent('accepted');
+                  setAiConsent('accepted');
+                  setConsentOpen(false);
+                  const act = pendingAction;
+                  setPendingAction(null);
+                  if (act.text === '__START_LIVE__') {
+                    setTimeout(() => handleToggleVoiceConversation(), 50);
+                  } else {
+                    executeAnalysis(act, true, [], false);
+                  }
+                }}
+                className="min-h-[56px] w-full rounded-2xl bg-blue-600 px-5 text-base font-bold text-white hover:bg-blue-700 cursor-pointer"
+              >
+                {FR_STRINGS.consent.accept}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  saveAIConsent('declined');
+                  setAiConsent('declined');
+                  setConsentOpen(false);
+                  const act = pendingAction;
+                  setPendingAction(null);
+                  if (act.text === '__START_LIVE__') {
+                    startFallbackVoiceTurn('Mode local choisi : dictée et règles locales.');
+                  } else {
+                    executeAnalysis(act, false, [], false);
+                  }
+                }}
+                className={`min-h-[56px] w-full rounded-2xl border px-5 text-base font-bold cursor-pointer ${
+                  isDark
+                    ? 'border-slate-700 bg-slate-800 text-white'
+                    : 'border-slate-300 bg-slate-100 text-slate-900'
+                }`}
+              >
+                {FR_STRINGS.consent.decline}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Onboarding : choix FR / WO + démonstration guidée 20s */}
+      <OnboardingModal
+        isOpen={onboardingOpen || !langChosen}
+        initialLangChosen={langChosen}
+        lang={lang}
+        onSelectLang={handleSelectLanguage}
+        onComplete={() => {
+          saveOnboardingDone();
+          setOnboardingOpen(false);
+        }}
+        ttsRate={effectiveTtsRate}
+      />
+
+      {/* Full-Screen Modal Verdict: always shown on Mobile, and shown on Tablet/PC whenever level === 'danger' */}
+      {verdict && (viewportTier === 'mobile' || verdict.level === 'danger') && (
+        <VerdictModal {...inlineVerdictProps} inlinePanel={false} />
+      )}
+
+      <CallModeModal
+        isOpen={callModeOpen}
+        onClose={() => setCallModeOpen(false)}
+        ttsRate={effectiveTtsRate}
+        isDark={isDark}
+      />
+
+      <EmergencyModal
+        isOpen={emergencyOpen}
+        onClose={() => setEmergencyOpen(false)}
+        isDark={isDark}
+        onRecoveryStatusChange={setHasPendingRecovery}
+      />
+
+      <CitizenToolsModal
+        activeTool={activeTool}
+        onClose={() => setActiveTool(null)}
+        isDark={isDark}
+        ttsRate={effectiveTtsRate}
+        trustedPerson={trustedPerson}
+        onSaveTrustedPerson={(p) => {
+          saveTrustedPerson(p);
+          setTrustedPerson(p);
+        }}
+        checkupScore={checkupScore}
+        onSaveCheckupScore={(sc) => {
+          saveCheckupScore(sc);
+          setCheckupScore(sc);
+        }}
+        onAnalyzeTextOrQr={(text, source) =>
+          triggerAnalysisWithConsentCheck({ text, source })
+        }
+        onAnalyzeSellerOrJobImage={(base64, mimeType, kind) =>
+          triggerAnalysisWithConsentCheck({
+            text:
+              kind === 'emploi'
+                ? 'Vérifie cette offre d’emploi reçue (frais demandés, salaire irréaliste, absence d’entretien).'
+                : 'Vérifie cette annonce ou ce profil de vendeur en ligne (demande d’acompte, prix trop bas, incohérences).',
+            imageBase64: base64,
+            imageMimeType: mimeType,
+            source: 'image',
+          })
+        }
+      />
+
+      <TopModals
+        activeModal={topModal}
+        onClose={() => setTopModal(null)}
+        isDark={isDark}
+        trustedPerson={trustedPerson}
+        onSaveTrustedPerson={(p) => {
+          saveTrustedPerson(p);
+          setTrustedPerson(p);
+        }}
+        theme={theme}
+        onToggleTheme={() => {
+          const next = theme === 'light' ? 'dark' : 'light';
+          setTheme(next);
+          saveTheme(next);
+        }}
+        ttsRate={ttsRate}
+        onChangeTtsRate={(rate) => {
+          setTtsRate(rate);
+          saveTtsRate(rate);
+        }}
+        liveVoice={liveVoice}
+        onChangeLiveVoice={(v) => {
+          setLiveVoice(v);
+          saveLiveVoice(v);
+        }}
+        elderMode={elderMode}
+        onToggleElderMode={() => {
+          const next = !elderMode;
+          setElderMode(next);
+          saveElderMode(next);
+        }}
+        aiConsent={aiConsent}
+        onChangeAiConsent={(status) => {
+          setAiConsent(status);
+          saveAIConsent(status);
+        }}
+        reportedCount={reportedNumbers.length}
+        serverStatus={serverStatus}
+        onRefreshServerStatus={refreshServerStatus}
+        onDeleteAllData={() => {
+          deleteAllLocalData();
+          setHistory([]);
+          setReportedNumbers([]);
+          setTrustedPerson({ name: '', phone: '', familySecretWord: '', circleOptIn: false });
+          setTrainingStats({ answered: 0, correct: 0 });
+          setTrainingMistakes([]);
+          setCheckupScore(null);
+          setVerdict(null);
+        }}
+      />
+    </div>
+  );
+}

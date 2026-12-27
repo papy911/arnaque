@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    /* 16px racine -> mode aîné à 20px augmente exactement tout de +25 % */
+    font-size: 16px;
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  html.elder-mode {
+    font-size: 20px;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    font-family: 'Noto Sans', system-ui, -apple-system, sans-serif;
+    font-size: 1.125rem; /* 18 px */
+    line-height: 1.5;
+    text-align: left;
+    background-color: #f7f8fa;
+    color: #0b192c;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
+  }
+
+  :focus-visible {
+    outline: 3px solid #1d4ed8;
+    outline-offset: 2px;
+  }
+}
+
+/* Échelle typographique stricte : jamais sous 16 px (1rem), pas de majuscules forcées */
+.vigie-verdict-word {
+  font-size: 2rem; /* 32 px mobile */
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.vigie-title {
+  font-size: 1.5rem; /* 24 px mobile */
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.vigie-body {
+  font-size: 1.125rem; /* 18 px */
+  line-height: 1.5;
+  max-width: 70ch;
+}
+
+.vigie-meta {
+  font-size: 1rem; /* 16 px minimum absolu */
+  line-height: 1.5;
+}
+
+.vigie-btn-text {
+  font-size: 1.25rem; /* 20 px demi-gras */
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+@media (min-width: 600px) {
+  .vigie-verdict-word {
+    font-size: 2.25rem; /* 36 px tablette & PC */
+  }
+  .vigie-title {
+    font-size: 1.75rem; /* 28 px tablette & PC */
+  }
+}
+
+@media print {
+  aside,
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0b192c !important;
+  }
+
+  .print-area {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+}

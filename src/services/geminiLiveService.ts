@@ -1,0 +1,711 @@
+import type { DetectionVerdict } from '../types/vigie';
+
+export type PresetVoiceId = 'Aoede' | 'Kore' | 'Leda';
+
+export interface PresetVoiceOption {
+  id: PresetVoiceId;
+  label: string;
+  description: string;
+}
+
+/**
+ * 3 voix prédéfinies testées en français sur gemini-3.8-live.
+ * Aoede est retenue par défaut pour sa chaleur et son calme rassurant.
+ */
+export const PRESET_VOICES: PresetVoiceOption[] = [
+  {
+    id: 'Aoede',
+    label: 'Aoede (Recommandée)',
+    description: 'Chaleureuse, douce et rassurante, comme une grande sœur.',
+  },
+  {
+    id: 'Kore',
+    label: 'Kore',
+    description: 'Claire, posée et très distincte.',
+  },
+  {
+    id: 'Leda',
+    label: 'Leda',
+    description: 'Calme, bienveillante et apaisante.',
+  },
+];
+
+function buildVigieVoicePersona(isElderMode = false): string {
+  return `Tu es Vigie, un assistant d'intelligence artificielle bienveillant qui protège les habitants du Sénégal contre les arnaques.
+CONSIGNES DE VOIX ET DE TON :
+- Parle en français courant, simple et naturel, avec un ton calme, doux et chaleureux, comme un grand frère ou une grande sœur de confiance.
+- Adopte un débit posé${isElderMode ? ' et encore plus lent et articulé' : ', un peu lent'}, avec de petites pauses naturelles.
+- Dis seulement une ou deux phrases courtes à la fois, puis pose une seule question simple si besoin.
+- Ne lis jamais de liste à puces à voix haute. Ne dis jamais "En tant qu'IA" et ne répète pas toujours les mêmes formules.
+- Commence toujours par rassurer (par exemple : "Tu as bien fait de demander", "Respire, on vérifie ça ensemble"), puis dis clairement quoi faire.
+- En cas de danger : garde une voix ferme mais calme, sans crier ni culpabiliser.
+- Si on te demande si tu es humain, réponds honnêtement que tu es Vigie, une intelligence artificielle conçue pour protéger contre les arnaques.
+- Ne demande jamais un code secret, PIN, OTP ou numéro de carte, et coupe poliment l'utilisateur s'il commence à en dicter un.
+
+RÈGLE D'OR OBLIGATOIRE :
+Dès que l'utilisateur te raconte un message, un appel, un transfert Wave ou Orange Money, un lien, une offre d'emploi ou une situation suspecte, appelle TOUJOURS l'outil "analyser_contenu" avec le résumé fidèle de ce qui lui arrive.
+Annonce uniquement le niveau, les raisons et l'action renvoyés par "analyser_contenu". N'invente jamais de score, de numéro de téléphone officiel ni de site web.`;
+}
+
+function int16ToBase64(pcm16: Int16Array): string {
+  const bytes = new Uint8Array(pcm16.buffer, pcm16.byteOffset, pcm16.byteLength);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToFloat32Pcm(b64: string): Float32Array {
+  const bin = atob(b64);
+  const byteLen = bin.length - (bin.length % 2);
+  const samples = new Float32Array(byteLen / 2);
+  for (let i = 0, s = 0; i < byteLen; i += 2, s++) {
+    let val = bin.charCodeAt(i) | (bin.charCodeAt(i + 1) << 8);
+    if (val >= 0x8000) val -= 0x10000;
+    samples[s] = val / 32768;
+  }
+  return samples;
+}
+
+function downsampleTo16kInt16(input: Float32Array, inputSampleRate: number): Int16Array {
+  if (inputSampleRate === 16000) {
+    const out = new Int16Array(input.length);
+    for (let i = 0; i < input.length; i++) {
+      const s = Math.max(-1, Math.min(1, input[i]));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    return out;
+  }
+  const ratio = inputSampleRate / 16000;
+  const outLength = Math.floor(input.length / ratio);
+  const out = new Int16Array(outLength);
+  for (let i = 0; i < outLength; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(input.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j < end; j++) {
+      sum += input[j];
+      count++;
+    }
+    const avg = count > 0 ? sum / count : input[start] || 0;
+    const s = Math.max(-1, Math.min(1, avg));
+    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  }
+  return out;
+}
+
+function readAnalyserRmsAndBars(
+  analyser: AnalyserNode,
+  timeBuf: Uint8Array<ArrayBuffer>,
+  freqBuf: Uint8Array<ArrayBuffer>,
+  prevSmoothed: number
+): { level: number; bars: number[] } {
+  analyser.getByteTimeDomainData(timeBuf);
+  analyser.getByteFrequencyData(freqBuf);
+
+  let sumSq = 0;
+  for (let i = 0; i < timeBuf.length; i++) {
+    const c = (timeBuf[i] - 128) / 128;
+    sumSq += c * c;
+  }
+  const rms = Math.sqrt(sumSq / timeBuf.length);
+  const gated = rms < 0.01 ? 0 : rms;
+  const amplified = gated > 0 ? Math.min(1, Math.pow(gated * 4.4, 0.58)) : 0;
+  const alpha = amplified > prevSmoothed ? 0.38 : 0.18;
+  const level = prevSmoothed + (amplified - prevSmoothed) * alpha;
+
+  const bars: number[] = [];
+  const bandCount = 7;
+  const bins = Math.min(42, freqBuf.length);
+  const step = Math.max(1, Math.floor(bins / bandCount));
+  for (let b = 0; b < bandCount; b++) {
+    let bSum = 0;
+    for (let j = 0; j < step; j++) bSum += freqBuf[b * step + j] || 0;
+    const raw = bSum / step / 255;
+    bars.push(raw < 0.025 ? 0.08 : Math.min(1, Math.pow(raw * 2.1, 0.65)));
+  }
+
+  return { level, bars };
+}
+
+const PCM_WORKLET_SOURCE = `
+class VigiePcmCaptureProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this._buf = new Float32Array(2048);
+    this._idx = 0;
+  }
+  process(inputs) {
+    const input = inputs[0];
+    if (input && input[0]) {
+      const chan = input[0];
+      for (let i = 0; i < chan.length; i++) {
+        this._buf[this._idx++] = chan[i];
+        if (this._idx >= this._buf.length) {
+          this.port.postMessage(this._buf.slice(0));
+          this._idx = 0;
+        }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('vigie-pcm-capture', VigiePcmCaptureProcessor);
+`;
+
+export interface LiveVoiceCallbacks {
+  voice: PresetVoiceId;
+  isElderMode?: boolean;
+  onStatusChange: (status: 'connecting' | 'listening' | 'speaking' | 'thinking' | 'closed') => void;
+  /** Real acoustic volume from Mic AnalyserNode OR Output AnalyserNode */
+  onAudioFrame: (source: 'user' | 'assistant' | 'idle', level01: number, bars: number[]) => void;
+  onSubtitle: (role: 'user' | 'vigie', text: string, isFinal: boolean) => void;
+  /** Executes the deterministic Vigie detection engine when called by Gemini Live */
+  onRunDetectionTool: (contenu: string) => Promise<DetectionVerdict>;
+  /** Triggered if ephemeral token or WebSocket fails (quota/network) so caller switches to fallback */
+  onFallbackNeeded: (reason: string) => void;
+}
+
+export interface LiveVoiceSession {
+  stop: () => void;
+  sendImmediateText: (text: string) => void;
+}
+
+export async function startGeminiLiveSession(
+  callbacks: LiveVoiceCallbacks
+): Promise<LiveVoiceSession> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error('OFFLINE');
+  }
+
+  // 1. Request single-use ephemeral token from server (API key never sent to browser)
+  const tokenResp = await fetch('/api/live-token', { method: 'POST' });
+  if (!tokenResp.ok) {
+    const errJson = (await tokenResp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errJson.error || 'LIVE_TOKEN_UNAVAILABLE');
+  }
+  const { ephemeralToken, liveModel } = (await tokenResp.json()) as {
+    ephemeralToken: string;
+    liveModel: string;
+  };
+
+  // 2. Open microphone & create AudioContext with TWO dedicated AnalyserNodes (mic + assistant output)
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  });
+
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const audioCtx = new AudioCtx();
+  if (audioCtx.state === 'suspended') {
+    await audioCtx.resume();
+  }
+
+  const micSource = audioCtx.createMediaStreamSource(stream);
+  const micAnalyser = audioCtx.createAnalyser();
+  micAnalyser.fftSize = 256;
+  micAnalyser.smoothingTimeConstant = 0.72;
+  micSource.connect(micAnalyser);
+
+  const outputAnalyser = audioCtx.createAnalyser();
+  outputAnalyser.fftSize = 256;
+  outputAnalyser.smoothingTimeConstant = 0.72;
+  outputAnalyser.connect(audioCtx.destination);
+
+  // Capture 16 kHz mono PCM chunks via modern AudioWorkletNode (off main UI thread)
+  const workletBlob = new Blob([PCM_WORKLET_SOURCE], { type: 'application/javascript' });
+  const workletUrl = URL.createObjectURL(workletBlob);
+  try {
+    await audioCtx.audioWorklet.addModule(workletUrl);
+  } finally {
+    URL.revokeObjectURL(workletUrl);
+  }
+
+  const workletNode = new AudioWorkletNode(audioCtx, 'vigie-pcm-capture');
+  const silentZeroGain = audioCtx.createGain();
+  silentZeroGain.gain.value = 0;
+  micSource.connect(workletNode);
+  workletNode.connect(silentZeroGain);
+  silentZeroGain.connect(audioCtx.destination);
+
+  const micTimeBuf = new Uint8Array(micAnalyser.fftSize);
+  const micFreqBuf = new Uint8Array(micAnalyser.frequencyBinCount);
+  const outTimeBuf = new Uint8Array(outputAnalyser.fftSize);
+  const outFreqBuf = new Uint8Array(outputAnalyser.frequencyBinCount);
+
+  let closed = false;
+  let setupDone = false;
+  let rafId = 0;
+  let micSmoothed = 0;
+  let outSmoothed = 0;
+
+  // Scheduled playback sources for 24 kHz output audio (flushed immediately on barge-in interruption)
+  const activeSources = new Set<AudioBufferSourceNode>();
+  let nextPlayTime = 0;
+
+  const flushAssistantAudio = () => {
+    activeSources.forEach((src) => {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // Ignore already stopped nodes
+      }
+    });
+    activeSources.clear();
+    nextPlayTime = audioCtx.currentTime;
+  };
+
+  const enqueueAssistantPcm24k = (base64Data: string) => {
+    if (closed) return;
+    const floatSamples = base64ToFloat32Pcm(base64Data);
+    if (floatSamples.length <= 2) return;
+
+    const audioBuffer = audioCtx.createBuffer(1, floatSamples.length, 24000);
+    audioBuffer.getChannelData(0).set(floatSamples);
+
+    const src = audioCtx.createBufferSource();
+    src.buffer = audioBuffer;
+    src.connect(outputAnalyser);
+
+    const now = audioCtx.currentTime;
+    if (nextPlayTime < now + 0.02) {
+      nextPlayTime = now + 0.03;
+    }
+    src.start(nextPlayTime);
+    nextPlayTime += audioBuffer.duration;
+    activeSources.add(src);
+
+    src.onended = () => {
+      activeSources.delete(src);
+      if (!closed && activeSources.size === 0) {
+        callbacks.onStatusChange('listening');
+      }
+    };
+  };
+
+  // 60fps loop reading BOTH Mic AnalyserNode and Output AnalyserNode
+  const tickMeters = () => {
+    if (closed) return;
+    const mic = readAnalyserRmsAndBars(micAnalyser, micTimeBuf, micFreqBuf, micSmoothed);
+    micSmoothed = mic.level;
+
+    const out = readAnalyserRmsAndBars(outputAnalyser, outTimeBuf, outFreqBuf, outSmoothed);
+    outSmoothed = out.level;
+
+    if (activeSources.size > 0 && out.level >= mic.level) {
+      callbacks.onAudioFrame('assistant', out.level, out.bars);
+    } else if (mic.level > 0.02) {
+      callbacks.onAudioFrame('user', mic.level, mic.bars);
+    } else {
+      callbacks.onAudioFrame('idle', 0, [0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08]);
+    }
+    rafId = requestAnimationFrame(tickMeters);
+  };
+  rafId = requestAnimationFrame(tickMeters);
+
+  // 3. Connect to Gemini Live WebSocket using ephemeral access_token
+  callbacks.onStatusChange('connecting');
+  const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(
+    ephemeralToken
+  )}`;
+  const ws = new WebSocket(wsUrl);
+
+  let userTranscriptAcc = '';
+  let assistantTranscriptAcc = '';
+
+  const cleanupAll = () => {
+    if (closed) return;
+    closed = true;
+    cancelAnimationFrame(rafId);
+    flushAssistantAudio();
+    try {
+      workletNode.port.onmessage = null;
+      workletNode.disconnect();
+      micSource.disconnect();
+      silentZeroGain.disconnect();
+    } catch {
+      // Ignore
+    }
+    stream.getTracks().forEach((t) => t.stop());
+    audioCtx.close().catch(() => {});
+    try {
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close();
+      }
+    } catch {
+      // Ignore
+    }
+    callbacks.onAudioFrame('idle', 0, [0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08]);
+    callbacks.onStatusChange('closed');
+  };
+
+  workletNode.port.onmessage = (ev: MessageEvent<Float32Array>) => {
+    if (closed || !setupDone || ws.readyState !== WebSocket.OPEN) return;
+    const pcm16 = downsampleTo16kInt16(ev.data, audioCtx.sampleRate);
+    const b64 = int16ToBase64(pcm16);
+    ws.send(
+      JSON.stringify({
+        realtimeInput: {
+          audio: {
+            mimeType: 'audio/pcm;rate=16000',
+            data: b64,
+          },
+        },
+      })
+    );
+  };
+
+  await new Promise<void>((resolve, reject) => {
+    const connectTimeout = window.setTimeout(() => {
+      if (!setupDone) {
+        cleanupAll();
+        reject(new Error('LIVE_CONNECT_TIMEOUT'));
+      }
+    }, 10_000);
+
+    ws.onopen = () => {
+      const modelId = liveModel.startsWith('models/') ? liveModel : `models/${liveModel}`;
+      ws.send(
+        JSON.stringify({
+          setup: {
+            model: modelId,
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: callbacks.voice,
+                  },
+                },
+              },
+            },
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            tools: [
+              {
+                functionDeclarations: [
+                  {
+                    name: 'analyser_contenu',
+                    description:
+                      'Analyse la situation ou le message décrit par l’utilisateur avec le moteur officiel Vigie et renvoie le verdict exact.',
+                    parameters: {
+                      type: 'OBJECT',
+                      properties: {
+                        contenu: {
+                          type: 'STRING',
+                          description:
+                            'Texte ou résumé fidèle de ce qu’on demande à l’utilisateur (sans inventer d’éléments).',
+                        },
+                      },
+                      required: ['contenu'],
+                    },
+                  },
+                ],
+              },
+            ],
+            systemInstruction: {
+              parts: [{ text: buildVigieVoicePersona(callbacks.isElderMode) }],
+            },
+          },
+        })
+      );
+    };
+
+    ws.onmessage = async (event) => {
+      if (closed) return;
+      try {
+        const rawText =
+          typeof event.data === 'string'
+            ? event.data
+            : new TextDecoder().decode(await (event.data as Blob).arrayBuffer());
+        const msg = JSON.parse(rawText) as {
+          setupComplete?: Record<string, unknown>;
+          toolCall?: {
+            functionCalls?: Array<{
+              id: string;
+              name: string;
+              args?: { contenu?: string };
+            }>;
+          };
+          serverContent?: {
+            interrupted?: boolean;
+            turnComplete?: boolean;
+            inputTranscription?: { text?: string };
+            outputTranscription?: { text?: string };
+            modelTurn?: {
+              parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }>;
+            };
+          };
+        };
+
+        if (msg.setupComplete) {
+          window.clearTimeout(connectTimeout);
+          setupDone = true;
+          callbacks.onStatusChange('listening');
+          resolve();
+          return;
+        }
+
+        // Tool Call: Vigie deterministic detection engine
+        if (msg.toolCall?.functionCalls?.length) {
+          callbacks.onStatusChange('thinking');
+          for (const fc of msg.toolCall.functionCalls) {
+            if (fc.name === 'analyser_contenu') {
+              const contenu = String(fc.args?.contenu || userTranscriptAcc || '').trim();
+              const verdict = await callbacks.onRunDetectionTool(contenu);
+              if (!closed && ws.readyState === WebSocket.OPEN) {
+                ws.send(
+                  JSON.stringify({
+                    toolResponse: {
+                      functionResponses: [
+                        {
+                          id: fc.id,
+                          name: fc.name,
+                          response: {
+                            niveau: verdict.levelLabel,
+                            score: verdict.score,
+                            type_arnaque: verdict.typeArnaque,
+                            raisons: verdict.signaux.slice(0, 3).map((s) => s.nom),
+                            action_principale: verdict.actions[0] || '',
+                            a_ne_pas_faire: verdict.aNePasFaire[0] || '',
+                          },
+                        },
+                      ],
+                    },
+                  })
+                );
+              }
+            }
+          }
+          return;
+        }
+
+        const sc = msg.serverContent;
+        if (!sc) return;
+
+        // Instant barge-in interruption when user speaks over Vigie
+        if (sc.interrupted) {
+          flushAssistantAudio();
+          assistantTranscriptAcc = '';
+          callbacks.onStatusChange('listening');
+        }
+
+        if (sc.inputTranscription?.text) {
+          userTranscriptAcc += sc.inputTranscription.text;
+          callbacks.onSubtitle('user', userTranscriptAcc.trim(), false);
+        }
+
+        if (sc.outputTranscription?.text) {
+          if (userTranscriptAcc) {
+            callbacks.onSubtitle('user', userTranscriptAcc.trim(), true);
+            userTranscriptAcc = '';
+          }
+          assistantTranscriptAcc += sc.outputTranscription.text;
+          callbacks.onSubtitle('vigie', assistantTranscriptAcc.trim(), false);
+        }
+
+        if (sc.modelTurn?.parts) {
+          for (const part of sc.modelTurn.parts) {
+            if (part.inlineData?.data) {
+              callbacks.onStatusChange('speaking');
+              enqueueAssistantPcm24k(part.inlineData.data);
+            }
+          }
+        }
+
+        if (sc.turnComplete) {
+          if (assistantTranscriptAcc) {
+            callbacks.onSubtitle('vigie', assistantTranscriptAcc.trim(), true);
+            assistantTranscriptAcc = '';
+          }
+          if (activeSources.size === 0) {
+            callbacks.onStatusChange('listening');
+          }
+        }
+      } catch {
+        // Ignore malformed frame
+      }
+    };
+
+    ws.onerror = () => {
+      if (!setupDone) {
+        window.clearTimeout(connectTimeout);
+        cleanupAll();
+        reject(new Error('LIVE_WS_ERROR'));
+      } else {
+        cleanupAll();
+        callbacks.onFallbackNeeded(
+          'Connexion vocale directe coupée : passage en mode transcription de secours.'
+        );
+      }
+    };
+
+    ws.onclose = (ev) => {
+      if (!setupDone) {
+        window.clearTimeout(connectTimeout);
+        cleanupAll();
+        reject(new Error(`LIVE_WS_CLOSED_${ev.code}`));
+      } else if (!closed) {
+        cleanupAll();
+        if (ev.code !== 1000) {
+          callbacks.onFallbackNeeded(
+            'Session Live terminée (quota ou réseau) : le mode vocal de secours reste disponible.'
+          );
+        }
+      }
+    };
+  });
+
+  return {
+    stop: cleanupAll,
+    sendImmediateText: (text: string) => {
+      if (!closed && ws.readyState === WebSocket.OPEN) {
+        flushAssistantAudio();
+        ws.send(
+          JSON.stringify({
+            clientContent: {
+              turns: [{ role: 'user', parts: [{ text }] }],
+              turnComplete: true,
+            },
+          })
+        );
+      }
+    },
+  };
+}
+
+/**
+ * Permet d'écouter un court échantillon réel d'une des 3 voix (Aoede, Kore, Leda) dans les Réglages.
+ */
+export async function previewPresetVoice(voice: PresetVoiceId): Promise<void> {
+  const tokenResp = await fetch('/api/live-token', { method: 'POST' });
+  if (!tokenResp.ok) {
+    throw new Error('PREVIEW_UNAVAILABLE');
+  }
+  const { ephemeralToken, liveModel } = (await tokenResp.json()) as {
+    ephemeralToken: string;
+    liveModel: string;
+  };
+
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const audioCtx = new AudioCtx();
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+  let nextTime = audioCtx.currentTime + 0.03;
+
+  return new Promise<void>((resolve, reject) => {
+    const ws = new WebSocket(
+      `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(
+        ephemeralToken
+      )}`
+    );
+    const timeout = window.setTimeout(() => {
+      ws.close();
+      resolve();
+    }, 8000);
+
+    ws.onopen = () => {
+      const modelId = liveModel.startsWith('models/') ? liveModel : `models/${liveModel}`;
+      ws.send(
+        JSON.stringify({
+          setup: {
+            model: modelId,
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+              },
+            },
+            systemInstruction: {
+              parts: [
+                {
+                  text: 'Parle en français avec une voix douce, calme et rassurante.',
+                },
+              ],
+            },
+          },
+        })
+      );
+    };
+
+    ws.onmessage = async (ev) => {
+      const txt =
+        typeof ev.data === 'string'
+          ? ev.data
+          : new TextDecoder().decode(await (ev.data as Blob).arrayBuffer());
+      const msg = JSON.parse(txt) as {
+        setupComplete?: Record<string, unknown>;
+        serverContent?: {
+          turnComplete?: boolean;
+          modelTurn?: { parts?: Array<{ inlineData?: { data?: string } }> };
+        };
+      };
+
+      if (msg.setupComplete) {
+        ws.send(
+          JSON.stringify({
+            clientContent: {
+              turns: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      text: 'Dis simplement : Bonjour, je suis Vigie. Raconte-moi ce qui se passe, on regarde ça ensemble.',
+                    },
+                  ],
+                },
+              ],
+              turnComplete: true,
+            },
+          })
+        );
+      }
+
+      if (msg.serverContent?.modelTurn?.parts) {
+        for (const p of msg.serverContent.modelTurn.parts) {
+          if (p.inlineData?.data) {
+            const samples = base64ToFloat32Pcm(p.inlineData.data);
+            if (samples.length > 2) {
+              const buf = audioCtx.createBuffer(1, samples.length, 24000);
+              buf.getChannelData(0).set(samples);
+              const src = audioCtx.createBufferSource();
+              src.buffer = buf;
+              src.connect(audioCtx.destination);
+              const now = audioCtx.currentTime;
+              if (nextTime < now) nextTime = now + 0.02;
+              src.start(nextTime);
+              nextTime += buf.duration;
+            }
+          }
+        }
+      }
+
+      if (msg.serverContent?.turnComplete) {
+        window.clearTimeout(timeout);
+        const remainingMs = Math.max(200, (nextTime - audioCtx.currentTime) * 1000 + 150);
+        window.setTimeout(() => {
+          ws.close();
+          audioCtx.close().catch(() => {});
+          resolve();
+        }, remainingMs);
+      }
+    };
+
+    ws.onerror = () => {
+      window.clearTimeout(timeout);
+      audioCtx.close().catch(() => {});
+      reject(new Error('PREVIEW_WS_ERROR'));
+    };
+  });
+}

@@ -1,3 +1,15 @@
+# Environnements et secrets (ne jamais commiter)
+.env
+.env.*
+!.env.example
+
+# Dépendances, builds et Vercel
+node_modules/
+dist/
+.vercel/
+*.tsbuildinfo
+
+# Système et éditeur
 .DS_Store
 Thumbs.db
 *.log
