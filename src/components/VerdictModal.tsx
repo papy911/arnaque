@@ -174,9 +174,10 @@ export function VerdictModal({
 
   const cardInner = (
     <div
-      className={`w-full overflow-hidden rounded-3xl border border-slate-200 bg-[#F7F8FA] text-left text-[#0B192C] shadow-xl ${
+      className={`v-page w-full overflow-hidden rounded-3xl text-left shadow-xl ${
         !inlinePanel && isDanger ? 'min-h-[100dvh] rounded-none sm:min-h-0 sm:rounded-3xl' : ''
       }`}
+      style={{ border: '1px solid var(--v-border)' }}
     >
       {/* En-tête de verdict : 32 px gras + icône + haut-parleur */}
       <div className={`p-5 ${bannerBg}`}>
@@ -317,12 +318,12 @@ export function VerdictModal({
         )}
 
         {/* Bloc 1 : Ce que c'est */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4">
-          <h3 className="vigie-title text-[#0B192C]">{t('verdict_block_what', lang)}</h3>
-          <p className="vigie-body mt-2 text-[#0B192C]">
+        <section className="v-card rounded-2xl p-4">
+          <h3 className="vigie-title">{t('verdict_block_what', lang)}</h3>
+          <p className="vigie-body mt-2">
             {verdict.explicationSimple}
             {lang === 'wo' && (
-              <span className="vigie-meta mt-1 block text-slate-600">
+              <span className="vigie-meta mt-1 block" style={{ color: 'var(--v-text-muted)' }}>
                 Explication libre en français. Audio wolof disponible en haut.
               </span>
             )}
@@ -330,9 +331,13 @@ export function VerdictModal({
           {verdict.signaux.length > 0 && (
             <ul className="mt-3 space-y-2">
               {verdict.signaux.slice(0, 3).map((s, idx) => (
-                <li key={idx} className="vigie-meta rounded-xl bg-[#EFF3F8] p-3 text-[#0B192C]">
+                <li key={idx} className="v-card-alt vigie-meta rounded-xl p-3">
                   <span className="font-semibold">{s.nom}</span>
-                  {s.preuve && <span className="block text-slate-700">« {s.preuve} »</span>}
+                  {s.preuve && (
+                    <span className="block" style={{ color: 'var(--v-text-muted)' }}>
+                      « {s.preuve} »
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -340,12 +345,17 @@ export function VerdictModal({
         </section>
 
         {/* Bloc 2 : Ne fais pas */}
-        <section className="rounded-2xl border border-[#B91C1C]/35 bg-white p-4">
-          <h3 className="vigie-title text-[#B91C1C]">{t('verdict_block_dont', lang)}</h3>
+        <section
+          className="v-card rounded-2xl border-2 p-4"
+          style={{ borderColor: 'var(--v-danger)' }}
+        >
+          <h3 className="vigie-title" style={{ color: 'var(--v-danger)' }}>
+            {t('verdict_block_dont', lang)}
+          </h3>
           <ul className="mt-2 space-y-2">
             {verdict.aNePasFaire.slice(0, 3).map((item, idx) => (
-              <li key={idx} className="vigie-body flex items-start gap-2 text-[#0B192C]">
-                <span aria-hidden="true" className="font-bold text-[#B91C1C]">
+              <li key={idx} className="vigie-body flex items-start gap-2">
+                <span aria-hidden="true" className="font-bold" style={{ color: 'var(--v-danger)' }}>
                   ×
                 </span>
                 <span>{item}</span>
@@ -355,12 +365,17 @@ export function VerdictModal({
         </section>
 
         {/* Bloc 3 : Fais maintenant */}
-        <section className="rounded-2xl border border-[#1D4ED8]/35 bg-white p-4">
-          <h3 className="vigie-title text-[#1D4ED8]">{t('verdict_block_do', lang)}</h3>
+        <section
+          className="v-card rounded-2xl border-2 p-4"
+          style={{ borderColor: 'var(--v-primary)' }}
+        >
+          <h3 className="vigie-title" style={{ color: 'var(--v-primary)' }}>
+            {t('verdict_block_do', lang)}
+          </h3>
           <ul className="mt-2 space-y-2">
             {verdict.actions.slice(0, 3).map((item, idx) => (
-              <li key={idx} className="vigie-body flex items-start gap-2 text-[#0B192C]">
-                <span aria-hidden="true" className="font-bold text-[#1D4ED8]">
+              <li key={idx} className="vigie-body flex items-start gap-2">
+                <span aria-hidden="true" className="font-bold" style={{ color: 'var(--v-primary)' }}>
                   →
                 </span>
                 <span>{item}</span>
@@ -371,13 +386,17 @@ export function VerdictModal({
 
         {/* Validation obligatoire en cas de Danger */}
         {isDanger && !inlinePanel && (
-          <div className="space-y-3 rounded-2xl border-2 border-[#B91C1C] bg-white p-4">
-            <label className="flex min-h-[48px] cursor-pointer items-center gap-3 text-[#0B192C]">
+          <div
+            className="v-card space-y-3 rounded-2xl border-2 p-4"
+            style={{ borderColor: 'var(--v-danger)' }}
+          >
+            <label className="flex min-h-[48px] cursor-pointer items-center gap-3">
               <input
                 type="checkbox"
                 checked={understoodDanger}
                 onChange={(e) => setUnderstoodDanger(e.target.checked)}
-                className="h-6 w-6 accent-[#B91C1C]"
+                className="h-6 w-6"
+                style={{ accentColor: 'var(--v-danger)' }}
               />
               <span className="vigie-body font-semibold">{t('verdict_understood', lang)}</span>
             </label>
@@ -385,7 +404,7 @@ export function VerdictModal({
               type="button"
               disabled={!understoodDanger}
               onClick={handleClose}
-              className="vigie-btn-text min-h-[56px] w-full rounded-2xl bg-[#B91C1C] px-6 text-white disabled:opacity-40 cursor-pointer"
+              className="v-btn-danger vigie-btn-text min-h-[56px] w-full rounded-2xl px-6 disabled:opacity-40 cursor-pointer"
             >
               {t('btn_close', lang)}
             </button>

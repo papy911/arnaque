@@ -129,55 +129,61 @@ export function OnboardingModal({
         <motion.div
           initial={{ y: 20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          className="w-full max-w-md rounded-3xl border border-slate-200 bg-[#F7F8FA] p-6 text-left text-[#0B192C] shadow-xl"
+          className="v-page w-full max-w-md rounded-3xl p-6 text-left shadow-xl"
+          style={{ border: '1px solid var(--v-border)' }}
         >
           {phase === 'language' ? (
             <div className="space-y-5">
               <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1D4ED8] text-white">
+                <div className="v-btn-primary flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl">
                   <ShieldCheck className="h-7 w-7" aria-hidden="true" />
                 </div>
-                <div>
-                  <h1 className="vigie-title text-[#0B192C]">Vigie</h1>
-                  <p className="vigie-meta text-slate-600">{t('lang_choose_title', 'fr')}</p>
+                <div className="min-w-0">
+                  <h1 className="vigie-title">Vigie</h1>
+                  <p className="vigie-meta" style={{ color: 'var(--v-text-muted)' }}>
+                    {t('lang_choose_title', 'fr')}
+                  </p>
                 </div>
               </div>
 
-              <p className="vigie-body text-[#0B192C]">{t('lang_choose_sub', 'fr')}</p>
+              <p className="vigie-body">{t('lang_choose_sub', 'fr')}</p>
 
               {/* Deux grands boutons avec haut-parleur : Français et Wolof */}
               <div className="space-y-3">
-                <div className="flex items-center gap-2 rounded-2xl border-2 border-[#1D4ED8] bg-white p-2">
+                <div
+                  className="v-card flex items-center gap-2 rounded-2xl border-2 p-2"
+                  style={{ borderColor: 'var(--v-primary)' }}
+                >
                   <button
                     type="button"
                     onClick={() => handleChooseLanguage('fr')}
-                    className="flex min-h-[64px] flex-1 items-center gap-3 rounded-xl px-4 text-left cursor-pointer"
+                    className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3 rounded-xl px-4 text-left cursor-pointer"
                   >
-                    <span className="vigie-verdict-word text-[#0B192C]">Français</span>
+                    <span className="vigie-verdict-word">Français</span>
                   </button>
                   <button
                     type="button"
                     aria-label="Écouter Français"
                     onClick={() => playPromptAudio('lang_fr', 'Français', 'fr', ttsRate)}
-                    className="flex min-h-[52px] min-w-[52px] items-center justify-center rounded-xl bg-[#EFF3F8] text-[#0B192C] hover:bg-blue-100 cursor-pointer"
+                    className="v-btn-subtle flex min-h-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-xl cursor-pointer"
                   >
                     <Volume2 className="h-6 w-6" aria-hidden="true" />
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2 rounded-2xl border-2 border-[#0B192C]/30 bg-white p-2">
+                <div className="v-card flex items-center gap-2 rounded-2xl border-2 p-2">
                   <button
                     type="button"
                     onClick={() => handleChooseLanguage('wo')}
-                    className="flex min-h-[64px] flex-1 items-center gap-3 rounded-xl px-4 text-left cursor-pointer"
+                    className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3 rounded-xl px-4 text-left cursor-pointer"
                   >
-                    <span className="vigie-verdict-word text-[#0B192C]">Wolof</span>
+                    <span className="vigie-verdict-word">Wolof</span>
                   </button>
                   <button
                     type="button"
                     aria-label="Écouter Wolof"
                     onClick={() => playPromptAudio('lang_wo', 'Wolof', 'wo', ttsRate)}
-                    className="flex min-h-[52px] min-w-[52px] items-center justify-center rounded-xl bg-[#EFF3F8] text-[#0B192C] hover:bg-blue-100 cursor-pointer"
+                    className="v-btn-subtle flex min-h-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-xl cursor-pointer"
                   >
                     <Volume2 className="h-6 w-6" aria-hidden="true" />
                   </button>
@@ -187,7 +193,7 @@ export function OnboardingModal({
           ) : (
             <div className="space-y-5">
               <div className="flex items-center justify-between gap-2">
-                <span className="vigie-meta rounded-full bg-blue-100 px-3 py-1 font-semibold text-[#1D4ED8]">
+                <span className="v-card-alt vigie-meta rounded-full px-3 py-1 font-semibold">
                   {step + 1} / {slides.length} · 20 s
                 </span>
 
@@ -199,7 +205,7 @@ export function OnboardingModal({
                       setVoiceOn((v) => !v);
                     }}
                     aria-label={voiceOn ? 'Couper la voix' : 'Activer la voix'}
-                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white text-[#0B192C] cursor-pointer"
+                    className="v-btn-subtle flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl cursor-pointer"
                   >
                     {voiceOn ? (
                       <Volume2 className="h-5 w-5" aria-hidden="true" />
@@ -210,40 +216,40 @@ export function OnboardingModal({
                   <button
                     type="button"
                     onClick={handleSkip}
-                    className="vigie-meta min-h-[44px] rounded-xl px-3 font-semibold text-[#0B192C] hover:bg-slate-200 cursor-pointer"
+                    className="v-btn-subtle vigie-meta min-h-[48px] rounded-xl px-3 font-semibold cursor-pointer"
                   >
                     {t('btn_skip', lang)}
                   </button>
                 </div>
               </div>
 
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 border border-blue-200">
+              <div className="v-card-alt flex h-16 w-16 items-center justify-center rounded-2xl">
                 {current.icon}
               </div>
 
               <div className="space-y-2">
-                <h2 className="vigie-title text-[#0B192C]">{current.title}</h2>
-                <p className="vigie-body text-[#0B192C]/85">{current.body}</p>
+                <h2 className="vigie-title">{current.title}</h2>
+                <p className="vigie-body">{current.body}</p>
               </div>
 
               {/* Barre de progression 20 secondes */}
               <div
-                className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200"
+                className="v-card-alt h-2.5 w-full overflow-hidden rounded-full"
                 role="progressbar"
                 aria-valuenow={Math.round(progress)}
                 aria-valuemin={0}
                 aria-valuemax={100}
               >
                 <div
-                  className="h-full rounded-full bg-[#1D4ED8] transition-all duration-150"
-                  style={{ width: `${Math.max(10, progress)}%` }}
+                  className="h-full rounded-full transition-all duration-150"
+                  style={{ width: `${Math.max(10, progress)}%`, backgroundColor: 'var(--v-primary)' }}
                 />
               </div>
 
               <button
                 type="button"
                 onClick={handleNext}
-                className="vigie-btn-text min-h-[56px] w-full rounded-2xl bg-[#1D4ED8] px-6 text-white hover:bg-[#1E40AF] active:scale-[0.98] cursor-pointer"
+                className="v-btn-primary vigie-btn-text min-h-[56px] w-full rounded-2xl px-6 active:scale-[0.98] cursor-pointer"
               >
                 {step < slides.length - 1 ? t('btn_next', lang) : t('btn_start', lang)}
               </button>

@@ -1,11 +1,39 @@
 @import "tailwindcss";
 
+:root {
+  --v-bg: #f7f8fa;
+  --v-card: #ffffff;
+  --v-card-alt: #eef2f6;
+  --v-text: #0b192c;
+  --v-text-muted: #3b4b5e;
+  --v-border: #cbd5e1;
+  --v-primary: #1d4ed8;
+  --v-primary-text: #ffffff;
+  --v-secondary: #0f766e;
+
+  /* Couleurs sémantiques de verdict (toujours reconnaissables) */
+  --v-safe: #15803d;
+  --v-caution: #c2410c;
+  --v-danger: #b91c1c;
+
+  color-scheme: light;
+}
+
 @layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html {
-    /* 16px racine -> mode aîné à 20px augmente exactement tout de +25 % */
     font-size: 16px;
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
+    background-color: var(--v-bg);
+    color: var(--v-text);
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   html.elder-mode {
@@ -15,59 +43,159 @@
   body {
     margin: 0;
     min-height: 100dvh;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
     font-family: 'Noto Sans', system-ui, -apple-system, sans-serif;
-    font-size: 1.125rem; /* 18 px */
+    font-size: clamp(1rem, 0.95rem + 0.35vw, 1.125rem);
     line-height: 1.5;
     text-align: left;
-    background-color: #f7f8fa;
-    color: #0b192c;
+    background-color: var(--v-bg);
+    color: var(--v-text);
     -webkit-tap-highlight-color: transparent;
-    overflow-x: hidden;
+  }
+
+  img,
+  svg,
+  canvas,
+  video {
+    max-width: 100%;
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    font-family: inherit;
+    max-width: 100%;
+  }
+
+  input[type='text'],
+  input[type='tel'],
+  input[type='search'],
+  textarea,
+  select {
+    background-color: var(--v-card);
+    color: var(--v-text);
+    border-color: var(--v-border);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--v-text-muted);
+    opacity: 0.9;
   }
 
   :focus-visible {
-    outline: 3px solid #1d4ed8;
+    outline: 3px solid var(--v-primary);
     outline-offset: 2px;
   }
 }
 
-/* Échelle typographique stricte : jamais sous 16 px (1rem), pas de majuscules forcées */
+/* Helpers de surface thématique (aucune couleur en dur) */
+.v-page {
+  background-color: var(--v-bg);
+  color: var(--v-text);
+}
+
+.v-card {
+  background-color: var(--v-card);
+  color: var(--v-text);
+  border: 1px solid var(--v-border);
+}
+
+.v-card-alt {
+  background-color: var(--v-card-alt);
+  color: var(--v-text);
+  border: 1px solid var(--v-border);
+}
+
+.v-btn-primary {
+  background-color: var(--v-primary);
+  color: var(--v-primary-text);
+  border: 1px solid var(--v-primary);
+}
+
+.v-btn-surface {
+  background-color: var(--v-card);
+  color: var(--v-text);
+  border: 1px solid var(--v-border);
+}
+
+.v-btn-subtle {
+  background-color: var(--v-card-alt);
+  color: var(--v-text);
+  border: 1px solid var(--v-border);
+}
+
+.v-btn-danger {
+  background-color: var(--v-danger);
+  color: #ffffff;
+  border: 1px solid var(--v-danger);
+}
+
+/* Échelle typographique fluide (clamp) — jamais sous 16 px */
 .vigie-verdict-word {
-  font-size: 2rem; /* 32 px mobile */
+  font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.25rem);
   font-weight: 700;
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .vigie-title {
-  font-size: 1.5rem; /* 24 px mobile */
+  font-size: clamp(1.25rem, 1.1rem + 0.9vw, 1.75rem);
   font-weight: 700;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .vigie-body {
-  font-size: 1.125rem; /* 18 px */
+  font-size: clamp(1.0625rem, 1rem + 0.25vw, 1.125rem);
   line-height: 1.5;
   max-width: 70ch;
+  overflow-wrap: anywhere;
 }
 
 .vigie-meta {
   font-size: 1rem; /* 16 px minimum absolu */
-  line-height: 1.5;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .vigie-btn-text {
-  font-size: 1.25rem; /* 20 px demi-gras */
+  font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.25rem);
   font-weight: 600;
   line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-@media (min-width: 600px) {
-  .vigie-verdict-word {
-    font-size: 2.25rem; /* 36 px tablette & PC */
-  }
-  .vigie-title {
-    font-size: 1.75rem; /* 28 px tablette & PC */
-  }
+/* Respect des animations réduites */
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Fort contraste */
+html.high-contrast .v-card,
+html.high-contrast .v-card-alt,
+html.high-contrast .v-btn-surface,
+html.high-contrast .v-btn-subtle {
+  border-width: 2px;
+  border-color: var(--v-text);
+}
+
+/* Safe areas iOS */
+.safe-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
 @media print {
@@ -81,12 +209,5 @@
   body {
     background: #ffffff !important;
     color: #0b192c !important;
-  }
-
-  .print-area {
-    display: block !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    padding: 0 !important;
   }
 }

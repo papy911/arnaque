@@ -1,6 +1,7 @@
 import { Canvas, useFrame } from '@react-three/fiber';
 import { type MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import type { SphereSizeOption, SphereStyleOption } from '../config/themes';
 import { FR_STRINGS } from '../i18n/fr';
 import type { SphereState } from '../types/vigie';
 
@@ -11,6 +12,8 @@ interface VigieSphereProps {
   /** Live 7-band equalizer levels when listening */
   audioBarsRef: MutableRefObject<number[]>;
   reducedMotion: boolean;
+  sphereStyle?: SphereStyleOption;
+  sphereSize?: SphereSizeOption;
   onTapSphere?: () => void;
 }
 
@@ -316,6 +319,8 @@ export function VigieSphere({
   audioLevelRef,
   audioBarsRef,
   reducedMotion,
+  sphereStyle = '3d',
+  sphereSize = 'normal',
   onTapSphere,
 }: VigieSphereProps) {
   const [webglOk, setWebglOk] = useState(true);
@@ -407,18 +412,28 @@ export function VigieSphere({
     dragPointer.current.active = false;
   };
 
+  const use3D = webglOk && sphereStyle === '3d';
+  const sizeClass =
+    sphereSize === 'compact'
+      ? 'h-[22dvh] min-h-[140px] max-h-[190px] max-w-[220px]'
+      : sphereSize === 'large'
+        ? 'h-[38dvh] min-h-[220px] max-h-[320px] max-w-[340px]'
+        : 'h-[30dvh] min-h-[175px] max-h-[260px] max-w-[290px]';
+  const fallbackDim =
+    sphereSize === 'compact' ? 'h-28 w-28' : sphereSize === 'large' ? 'h-52 w-52' : 'h-40 w-40';
+
   return (
     <div className="flex w-full flex-col items-center select-none">
-      {/* Sphere container: ~36-40% of viewport height */}
+      {/* Sphere container */}
       <div
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="relative flex h-[34dvh] min-h-[195px] max-h-[290px] w-full max-w-[320px] cursor-grab items-center justify-center touch-none active:cursor-grabbing"
+        className={`relative flex w-full cursor-grab items-center justify-center touch-none active:cursor-grabbing ${sizeClass}`}
         aria-hidden="true"
       >
-        {webglOk ? (
+        {use3D ? (
           <Canvas
             dpr={lowEnd ? [1, 1.25] : [1, 1.75]}
             camera={{ position: [0, 0, 3.2], fov: 44 }}
@@ -435,7 +450,7 @@ export function VigieSphere({
           </Canvas>
         ) : (
           <div
-            className="relative flex h-44 w-44 items-center justify-center rounded-full transition-transform duration-150"
+            className={`relative flex items-center justify-center rounded-full transition-transform duration-150 ${fallbackDim}`}
             style={{
               background: `radial-gradient(circle at 32% 28%, #ffffff, ${color} 68%)`,
               transform: `scale(${fallbackScale})`,
@@ -466,7 +481,7 @@ export function VigieSphere({
 
       {/* Short status steps during thinking */}
       {state === 'thinking' && (
-        <p aria-live="polite" className="mt-1 text-base font-semibold text-violet-700 dark:text-violet-300">
+        <p aria-live="polite" className="mt-1 vigie-meta font-semibold" style={{ color: 'var(--v-primary)' }}>
           {FR_STRINGS.thinkingSteps[thinkingStepIdx]}
         </p>
       )}

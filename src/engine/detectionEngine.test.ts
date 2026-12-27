@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  contrastRatio,
+  DEFAULT_PREFERENCES,
+  ensureReadableColor,
+  resolveTheme,
+  THEME_PRESETS,
+} from '../config/themes';
+import {
   buildFinalVerdict,
   containsSensitiveDictation,
   evaluateLocalRules,
@@ -284,5 +291,25 @@ describe('Vigie Detection Engine — 30-case mandatory suite', () => {
     expect(diacriticsSample.originalText).toContain('é');
     expect(diacriticsSample.originalText).toContain('ó');
     expect(diacriticsSample.originalText).toContain('à');
+  });
+
+  it('guarantees >= 4.5:1 text contrast on all 6 preset themes (light & dark) and auto-corrects bad custom colors', () => {
+    for (const preset of THEME_PRESETS) {
+      for (const mode of ['light', 'dark'] as const) {
+        const res = resolveTheme({
+          ...DEFAULT_PREFERENCES,
+          themeId: preset.id,
+          themeMode: mode,
+          customColors: null,
+        });
+        expect(contrastRatio(res.palette.text, res.palette.bg)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(res.palette.text, res.palette.card)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(res.primaryText, res.palette.primary)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
+    const unreadable = ensureReadableColor('#EEEEEE', '#FFFFFF', 4.5);
+    expect(unreadable.corrected).toBe(true);
+    expect(contrastRatio(unreadable.color, '#FFFFFF')).toBeGreaterThanOrEqual(4.5);
   });
 });

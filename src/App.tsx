@@ -11,6 +11,7 @@ import {
   ImagePlus,
   KeyRound,
   LayoutDashboard,
+  Menu,
   Mic,
   MoreHorizontal,
   PhoneIncoming,
@@ -18,7 +19,6 @@ import {
   QrCode,
   RotateCcw,
   Send,
-  Settings,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -28,8 +28,9 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActionRowButton } from './components/ActionRowButton';
+import { BurgerMenu } from './components/BurgerMenu';
 import { CallModeModal } from './components/CallModeModal';
 import { CitizenToolsModal, type CitizenToolId } from './components/CitizenToolsModal';
 import { DesktopDashboard } from './components/DesktopDashboard';
@@ -44,6 +45,12 @@ import {
 } from './components/SecondaryModals';
 import { VerdictModal } from './components/VerdictModal';
 import { VigieSphere } from './components/VigieSphere';
+import {
+  type AppPreferences,
+  applyThemeToDocument,
+  DEFAULT_PREFERENCES,
+  resolveTheme,
+} from './config/themes';
 import { containsSensitiveDictation } from './engine/detectionEngine';
 import { FR_STRINGS } from './i18n/fr';
 import { type AppLang, hasMissingWolofTranslations, t } from './i18n/i18n';
@@ -69,6 +76,7 @@ import {
   loadLangChosen,
   loadLiveVoice,
   loadOnboardingDone,
+  loadPreferences,
   loadReportedNumbers,
   loadTheme,
   loadTrainingMistakes,
@@ -84,6 +92,7 @@ import {
   saveLangChosen,
   saveLiveVoice,
   saveOnboardingDone,
+  savePreferences,
   saveTheme,
   saveTrainingStats,
   saveTrustedPerson,
@@ -116,7 +125,10 @@ export default function App() {
   const [topModal, setTopModal] = useState<TopModalTab>(null);
   const [activeTool, setActiveTool] = useState<CitizenToolId>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
+  const [prefs, setPrefs] = useState<AppPreferences>(() => loadPreferences());
+  const [systemDarkTick, setSystemDarkTick] = useState(0);
   const [lang, setLang] = useState<AppLang>(() => loadAppLang());
   const [langChosen, setLangChosen] = useState<boolean>(() => loadLangChosen());
 
@@ -187,8 +199,21 @@ export default function App() {
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-  const isDark = theme === 'dark';
+  const resolvedTheme = useMemo(
+    () => resolveTheme(prefs),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prefs, systemDarkTick]
+  );
+  const isDark = resolvedTheme.isDark;
   const effectiveTtsRate = elderMode ? Math.min(0.84, ttsRate) : ttsRate;
+
+  const handleChangePrefs = (next: AppPreferences) => {
+    setPrefs(next);
+    savePreferences(next);
+    const r = resolveTheme(next);
+    setTheme(r.isDark ? 'dark' : 'light');
+    saveTheme(r.isDark ? 'dark' : 'light');
+  };
 
   const refreshServerStatus = async () => {
     try {
@@ -213,12 +238,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
-  }, [isDark]);
+    applyThemeToDocument(resolvedTheme, prefs, elderMode);
+  }, [resolvedTheme, prefs, elderMode]);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('elder-mode', elderMode);
-  }, [elderMode]);
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const onChange = () => setSystemDarkTick((t) => t + 1);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -520,6 +549,7 @@ export default function App() {
 
   const handleGoBack = () => {
     stopAllAudio();
+    if (menuOpen) return setMenuOpen(false);
     if (pasteOpen) return setPasteOpen(false);
     if (moreOpen) return setMoreOpen(false);
     if (callModeOpen) return setCallModeOpen(false);
@@ -532,6 +562,7 @@ export default function App() {
 
   const handleGoHome = () => {
     stopAllAudio();
+    setMenuOpen(false);
     setPasteOpen(false);
     setMoreOpen(false);
     setCallModeOpen(false);
@@ -548,37 +579,51 @@ export default function App() {
   const statusMap = {
     idle: {
       label: isOnline ? t('status_idle', lang) : t('status_offline', lang),
-      cls: 'border-slate-300 bg-white text-[#0B192C]',
+      bg: 'var(--v-card)',
+      fg: 'var(--v-text)',
+      bd: 'var(--v-border)',
       Icon: Sparkles,
     },
     listening: {
       label: t('status_listening', lang),
-      cls: 'border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]',
+      bg: 'var(--v-card)',
+      fg: 'var(--v-primary)',
+      bd: 'var(--v-primary)',
       Icon: Mic,
     },
     thinking: {
       label: t('status_thinking', lang),
-      cls: 'border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]',
+      bg: 'var(--v-card)',
+      fg: 'var(--v-primary)',
+      bd: 'var(--v-primary)',
       Icon: Sparkles,
     },
     speaking: {
       label: t('status_speaking', lang),
-      cls: 'border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]',
+      bg: 'var(--v-card)',
+      fg: 'var(--v-primary)',
+      bd: 'var(--v-primary)',
       Icon: Sparkles,
     },
     safe: {
       label: t('verdict_safe_word', lang),
-      cls: 'border-[#15803D] bg-green-50 text-[#15803D]',
+      bg: 'var(--v-safe)',
+      fg: '#ffffff',
+      bd: 'var(--v-safe)',
       Icon: ShieldCheck,
     },
     caution: {
       label: t('verdict_caution_word', lang),
-      cls: 'border-[#C2410C] bg-orange-50 text-[#C2410C]',
+      bg: 'var(--v-caution)',
+      fg: '#ffffff',
+      bd: 'var(--v-caution)',
       Icon: ShieldAlert,
     },
     danger: {
       label: t('verdict_danger_word', lang),
-      cls: 'border-[#B91C1C] bg-red-50 text-[#B91C1C]',
+      bg: 'var(--v-danger)',
+      fg: '#ffffff',
+      bd: 'var(--v-danger)',
       Icon: AlertOctagon,
     },
   }[sphereState];
@@ -598,13 +643,14 @@ export default function App() {
   // Sphère, question courte, micro géant « Appuie et parle »,
   // 2 boutons « Message » et « Photo », bouton rouge « Au secours », et « Plus ».
   const renderVoiceAssistantCore = (compactForDesktop = false) => (
-    <div className="flex w-full flex-col items-stretch text-left">
+    <div className="flex w-full min-w-0 flex-col items-stretch text-left">
       <div
         aria-live="polite"
-        className={`vigie-meta inline-flex self-start items-center gap-2 rounded-full border px-4 py-1.5 font-semibold ${statusMap.cls}`}
+        className="vigie-meta inline-flex self-start max-w-full items-center gap-2 rounded-full border px-4 py-1.5 font-semibold"
+        style={{ backgroundColor: statusMap.bg, color: statusMap.fg, borderColor: statusMap.bd }}
       >
         <StatusIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
-        <span>{statusMap.label}</span>
+        <span className="min-w-0">{statusMap.label}</span>
       </div>
 
       <div className="my-1 flex justify-center">
@@ -612,52 +658,57 @@ export default function App() {
           state={sphereState}
           audioLevelRef={audioLevelRef}
           audioBarsRef={audioBarsRef}
-          reducedMotion={reducedMotion}
+          reducedMotion={reducedMotion || !prefs.animationsEnabled}
+          sphereStyle={prefs.sphereStyle}
+          sphereSize={prefs.sphereSize}
           onTapSphere={handleToggleVoiceConversation}
         />
       </div>
 
-      {/* Sous-titres en direct si une conversation vocale est active */}
-      {(userSubtitle || vigieSubtitle) && (
+      {/* Sous-titres en direct si activés et conversation vocale en cours */}
+      {prefs.subtitlesEnabled && (userSubtitle || vigieSubtitle) && (
         <div className="mb-3 w-full space-y-2 text-left">
           {userSubtitle && (
-            <div className="vigie-meta ml-auto max-w-[90%] rounded-2xl bg-[#1D4ED8] px-4 py-2.5 text-white">
+            <div className="v-btn-primary vigie-meta ml-auto max-w-[90%] rounded-2xl px-4 py-2.5">
               {userSubtitle}
             </div>
           )}
           {vigieSubtitle && (
-            <div className="vigie-meta mr-auto max-w-[92%] rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-[#0B192C]">
+            <div className="v-card vigie-meta mr-auto max-w-[92%] rounded-2xl px-4 py-2.5">
               {vigieSubtitle}
             </div>
           )}
         </div>
       )}
 
-      <div className="flex items-start justify-between gap-2">
-        <h1 className={compactForDesktop ? 'vigie-title text-[#0B192C]' : 'vigie-title text-[#0B192C]'}>
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <h1 className={compactForDesktop ? 'vigie-title min-w-0 flex-1' : 'vigie-title min-w-0 flex-1'}>
           {t('home_question', lang)}
         </h1>
-        <button
-          type="button"
-          aria-label="Écouter la question"
-          onClick={() => playPromptAudio('home_welcome', t('home_question', 'fr'), lang, effectiveTtsRate)}
-          className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl bg-[#EFF3F8] text-[#0B192C] hover:bg-blue-100 cursor-pointer"
-        >
-          <Volume2 className="h-5 w-5" aria-hidden="true" />
-        </button>
+        {prefs.voiceReplyEnabled && (
+          <button
+            type="button"
+            aria-label="Écouter la question"
+            onClick={() => playPromptAudio('home_welcome', t('home_question', 'fr'), lang, effectiveTtsRate)}
+            className="v-btn-subtle flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-xl cursor-pointer"
+          >
+            <Volume2 className="h-5 w-5" aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       {/* Erreur = une phrase simple + bouton « Réessayer » */}
       {sensitiveAlert && (
         <div
           role="alert"
-          className="mt-3 space-y-2 rounded-2xl border-2 border-[#B91C1C] bg-red-50 p-4 text-left text-[#B91C1C]"
+          className="v-card mt-3 space-y-2 rounded-2xl border-2 p-4 text-left"
+          style={{ borderColor: 'var(--v-danger)', color: 'var(--v-danger)' }}
         >
           <p className="vigie-body font-semibold">{sensitiveAlert}</p>
           <button
             type="button"
             onClick={() => setSensitiveAlert('')}
-            className="vigie-meta min-h-[44px] rounded-xl bg-[#B91C1C] px-4 font-semibold text-white cursor-pointer"
+            className="v-btn-danger vigie-meta min-h-[48px] rounded-xl px-4 font-semibold cursor-pointer"
           >
             {t('btn_retry', lang)}
           </button>
@@ -667,7 +718,8 @@ export default function App() {
       {micNotice && (
         <div
           role="status"
-          className="mt-3 space-y-2 rounded-2xl border-2 border-[#C2410C] bg-orange-50 p-4 text-left text-[#0B192C]"
+          className="v-card mt-3 space-y-2 rounded-2xl border-2 p-4 text-left"
+          style={{ borderColor: 'var(--v-caution)' }}
         >
           <p className="vigie-body">{micNotice}</p>
           <button
@@ -676,7 +728,7 @@ export default function App() {
               setMicNotice('');
               handleToggleVoiceConversation();
             }}
-            className="vigie-meta min-h-[44px] rounded-xl bg-[#1D4ED8] px-4 font-semibold text-white cursor-pointer"
+            className="v-btn-primary vigie-meta min-h-[48px] rounded-xl px-4 font-semibold cursor-pointer"
           >
             {t('btn_retry', lang)}
           </button>
@@ -702,31 +754,37 @@ export default function App() {
           audioFrText={t('btn_speak', 'fr')}
           lang={lang}
           ttsRate={effectiveTtsRate}
+          voiceReplyEnabled={prefs.voiceReplyEnabled}
+          vibrationEnabled={prefs.vibrationEnabled}
           variant={isLiveActive || isFallbackRecording ? 'danger' : 'primary'}
           size="xl"
           onClick={handleToggleVoiceConversation}
         />
 
-        {/* 2. Deux boutons : « Message » et « Photo » */}
-        <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+        {/* 2. Deux boutons : « Message » et « Photo » (en colonne sur petit écran) */}
+        <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
           <ActionRowButton
-            icon={<ClipboardPaste className="h-6 w-6 text-[#1D4ED8]" />}
+            icon={<ClipboardPaste className="h-6 w-6" style={{ color: 'var(--v-primary)' }} />}
             label={t('btn_message', lang)}
             audioId="btn_message"
             audioFrText="Coller un message écrit"
             lang={lang}
             ttsRate={effectiveTtsRate}
+            voiceReplyEnabled={prefs.voiceReplyEnabled}
+            vibrationEnabled={prefs.vibrationEnabled}
             variant="surface"
             onClick={() => setPasteOpen(true)}
           />
 
           <ActionRowButton
-            icon={<ImagePlus className="h-6 w-6 text-[#1D4ED8]" />}
+            icon={<ImagePlus className="h-6 w-6" style={{ color: 'var(--v-primary)' }} />}
             label={t('btn_photo', lang)}
             audioId="btn_photo"
             audioFrText="Envoyer une photo"
             lang={lang}
             ttsRate={effectiveTtsRate}
+            voiceReplyEnabled={prefs.voiceReplyEnabled}
+            vibrationEnabled={prefs.vibrationEnabled}
             variant="surface"
             onClick={() => fileInputRef.current?.click()}
           />
@@ -752,6 +810,8 @@ export default function App() {
           audioFrText="Au secours : j’ai déjà payé ou donné mon code"
           lang={lang}
           ttsRate={effectiveTtsRate}
+          voiceReplyEnabled={prefs.voiceReplyEnabled}
+          vibrationEnabled={prefs.vibrationEnabled}
           variant="danger"
           onClick={() => setEmergencyOpen(true)}
         />
@@ -759,12 +819,14 @@ export default function App() {
         {/* 4. Tout le reste dans « Plus » */}
         {!compactForDesktop && (
           <ActionRowButton
-            icon={<MoreHorizontal className="h-6 w-6 text-[#1D4ED8]" />}
+            icon={<MoreHorizontal className="h-6 w-6" style={{ color: 'var(--v-primary)' }} />}
             label={t('btn_more', lang)}
             audioId="btn_more"
             audioFrText="Plus d’outils"
             lang={lang}
             ttsRate={effectiveTtsRate}
+            voiceReplyEnabled={prefs.voiceReplyEnabled}
+            vibrationEnabled={prefs.vibrationEnabled}
             variant="subtle"
             onClick={() => setMoreOpen(true)}
           />
@@ -809,11 +871,7 @@ export default function App() {
   };
 
   return (
-    <div
-      className={`flex min-h-[100dvh] flex-col ${
-        isDark ? 'bg-slate-950 text-slate-100' : 'bg-[#f7f8fa] text-slate-900'
-      }`}
-    >
+    <div className="v-page flex min-h-[100dvh] w-full max-w-full flex-col overflow-x-clip">
       {/* Active Recovery Reminder Banner while app stays open */}
       {hasPendingRecovery && (
         <button
@@ -960,11 +1018,11 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setTopModal('settings')}
-                className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-base font-bold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                onClick={() => setMenuOpen(true)}
+                className="v-btn-subtle flex min-h-[48px] w-full items-center gap-2.5 rounded-xl px-3 text-base font-bold cursor-pointer"
               >
-                <Settings className="h-4 w-4" />
-                <span>Réglages & Voix</span>
+                <Menu className="h-5 w-5" aria-hidden="true" />
+                <span>Menu & Réglages</span>
               </button>
               <button
                 type="button"
@@ -1061,35 +1119,39 @@ export default function App() {
            MOBILE (< 600px) & TABLET (600..1023px 2-Column) LAYOUTS
            ===================================================================== */
         <>
-          <header className="sticky top-0 z-30 border-b border-slate-200 bg-white px-3 py-2">
-            <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+          <header
+            className="safe-top sticky top-0 z-30 border-b px-3 py-2"
+            style={{ backgroundColor: 'var(--v-card)', borderColor: 'var(--v-border)' }}
+          >
+            <div className="mx-auto flex w-full max-w-5xl min-w-0 items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={handleGoBack}
                   aria-label={t('nav_back', lang)}
-                  className="vigie-meta flex min-h-[44px] items-center gap-1.5 rounded-xl px-2.5 font-semibold text-[#0B192C] hover:bg-[#EFF3F8] cursor-pointer"
+                  className="v-btn-subtle flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-xl px-2 font-semibold cursor-pointer"
                 >
                   <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-                  <span className="hidden sm:inline">{t('nav_back', lang)}</span>
+                  <span className="hidden sm:inline vigie-meta">{t('nav_back', lang)}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleGoHome}
                   aria-label={t('nav_home', lang)}
-                  className="vigie-meta flex min-h-[44px] items-center gap-1.5 rounded-xl px-2.5 font-semibold text-[#0B192C] hover:bg-[#EFF3F8] cursor-pointer"
+                  className="v-btn-subtle flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-xl px-2 font-semibold cursor-pointer"
                 >
-                  <Home className="h-5 w-5 text-[#1D4ED8]" aria-hidden="true" />
-                  <span className="hidden sm:inline">{t('nav_home', lang)}</span>
+                  <Home className="h-5 w-5" aria-hidden="true" style={{ color: 'var(--v-primary)' }} />
+                  <span className="hidden sm:inline vigie-meta">{t('nav_home', lang)}</span>
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
                 {!isOnline && (
                   <span
                     aria-label="Hors ligne"
-                    className="flex min-h-[44px] items-center justify-center rounded-xl bg-orange-50 px-2.5 text-[#C2410C]"
+                    className="flex min-h-[48px] min-w-[40px] items-center justify-center rounded-xl"
+                    style={{ color: 'var(--v-caution)' }}
                   >
                     <WifiOff className="h-5 w-5" aria-hidden="true" />
                   </span>
@@ -1099,35 +1161,39 @@ export default function App() {
                   type="button"
                   onClick={() => repeatLastAudio()}
                   aria-label={t('nav_repeat', lang)}
-                  className="vigie-meta flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#EFF3F8] px-2.5 font-semibold text-[#0B192C] hover:bg-blue-100 cursor-pointer"
+                  className="v-btn-subtle flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-xl px-2 font-semibold cursor-pointer"
                 >
                   <RotateCcw className="h-5 w-5" aria-hidden="true" />
-                  <span className="hidden sm:inline">{t('nav_repeat', lang)}</span>
+                  <span className="hidden sm:inline vigie-meta">{t('nav_repeat', lang)}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleSelectLanguage(lang === 'fr' ? 'wo' : 'fr')}
                   aria-label="Changer la langue Français ou Wolof"
-                  className="vigie-meta flex min-h-[44px] items-center rounded-xl border border-[#1D4ED8] bg-white px-2.5 font-bold text-[#1D4ED8] cursor-pointer"
+                  className="v-btn-surface flex min-h-[48px] items-center rounded-xl px-2.5 font-bold cursor-pointer vigie-meta"
+                  style={{ borderColor: 'var(--v-primary)', color: 'var(--v-primary)' }}
                 >
-                  {lang === 'fr' ? 'FR / WO' : 'WO / FR'}
+                  {lang === 'fr' ? 'FR/WO' : 'WO/FR'}
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setTopModal('settings')}
-                  aria-label={t('more_settings', lang)}
-                  title={t('more_settings', lang)}
-                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white text-[#0B192C] hover:bg-[#EFF3F8] cursor-pointer"
+                  onClick={() => setMenuOpen(true)}
+                  aria-label="Ouvrir le menu"
+                  title="Ouvrir le menu"
+                  className="v-btn-primary flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl cursor-pointer"
                 >
-                  <Settings className="h-5 w-5" aria-hidden="true" />
+                  <Menu className="h-6 w-6" aria-hidden="true" />
                 </button>
               </div>
             </div>
 
             {lang === 'wo' && hasMissingWolofTranslations() && (
-              <div className="mx-auto mt-2 max-w-5xl rounded-xl border border-[#C2410C]/40 bg-orange-50 px-3 py-2 text-left text-[#0B192C]">
+              <div
+                className="v-card-alt mx-auto mt-2 max-w-5xl rounded-xl border px-3 py-2 text-left"
+                style={{ borderColor: 'var(--v-caution)' }}
+              >
                 <p className="vigie-meta">
                   Traduction wolof en attente de vos textes validés : le français est affiché provisoirement.
                 </p>
@@ -1213,14 +1279,14 @@ export default function App() {
           aria-modal="true"
           aria-label={t('more_title', lang)}
         >
-          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-200 bg-[#F7F8FA] p-5 text-left text-[#0B192C] shadow-2xl sm:rounded-3xl">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+          <div className="v-page max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl p-5 text-left shadow-2xl sm:rounded-3xl" style={{ border: '1px solid var(--v-border)' }}>
+            <div className="flex items-center justify-between gap-2 pb-3 border-b" style={{ borderColor: 'var(--v-border)' }}>
               <h2 className="vigie-title">{t('more_title', lang)}</h2>
               <button
                 type="button"
                 onClick={() => setMoreOpen(false)}
                 aria-label={t('btn_close', lang)}
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white border border-slate-300 text-[#0B192C] cursor-pointer"
+                className="v-btn-subtle flex min-h-[48px] min-w-[48px] items-center justify-center rounded-xl cursor-pointer"
               >
                 <X className="h-6 w-6" aria-hidden="true" />
               </button>
@@ -1228,62 +1294,62 @@ export default function App() {
 
             <div className="mt-4 flex flex-col gap-2.5">
               <ActionRowButton
-                icon={<PhoneIncoming className="h-6 w-6 text-[#1D4ED8]" />}
+                icon={<PhoneIncoming className="h-6 w-6" style={{ color: 'var(--v-primary)' }} />}
                 label={t('more_call', lang)}
                 lang={lang}
                 ttsRate={effectiveTtsRate}
+                voiceReplyEnabled={prefs.voiceReplyEnabled}
+                vibrationEnabled={prefs.vibrationEnabled}
                 onClick={() => {
                   setMoreOpen(false);
                   setCallModeOpen(true);
                 }}
               />
               <ActionRowButton
-                icon={<BookOpen className="h-6 w-6 text-[#1D4ED8]" />}
+                icon={<BookOpen className="h-6 w-6" style={{ color: 'var(--v-primary)' }} />}
                 label={t('more_training', lang)}
                 lang={lang}
                 ttsRate={effectiveTtsRate}
+                voiceReplyEnabled={prefs.voiceReplyEnabled}
+                vibrationEnabled={prefs.vibrationEnabled}
                 onClick={() => {
                   setMoreOpen(false);
                   setBottomTab('training');
                 }}
               />
               <ActionRowButton
-                icon={<History className="h-6 w-6 text-[#1D4ED8]" />}
+                icon={<History className="h-6 w-6" style={{ color: 'var(--v-primary)' }} />}
                 label={t('more_history', lang)}
                 lang={lang}
                 ttsRate={effectiveTtsRate}
+                voiceReplyEnabled={prefs.voiceReplyEnabled}
+                vibrationEnabled={prefs.vibrationEnabled}
                 onClick={() => {
                   setMoreOpen(false);
                   setBottomTab('history');
                 }}
               />
               <ActionRowButton
-                icon={<Users className="h-6 w-6 text-[#1D4ED8]" />}
+                icon={<Users className="h-6 w-6" style={{ color: 'var(--v-primary)' }} />}
                 label={t('more_family', lang)}
                 lang={lang}
                 ttsRate={effectiveTtsRate}
+                voiceReplyEnabled={prefs.voiceReplyEnabled}
+                vibrationEnabled={prefs.vibrationEnabled}
                 onClick={() => {
                   setMoreOpen(false);
                   setTopModal('trusted');
                 }}
               />
-              <ActionRowButton
-                icon={<Settings className="h-6 w-6 text-[#1D4ED8]" />}
-                label={t('more_settings', lang)}
-                lang={lang}
-                ttsRate={effectiveTtsRate}
-                onClick={() => {
-                  setMoreOpen(false);
-                  setTopModal('settings');
-                }}
-              />
               {citizenToolButtons.map(({ id, label, Icon }) => (
                 <ActionRowButton
                   key={id}
-                  icon={<Icon className="h-6 w-6 text-[#1D4ED8]" />}
+                  icon={<Icon className="h-6 w-6" style={{ color: 'var(--v-primary)' }} />}
                   label={label}
                   lang={lang}
                   ttsRate={effectiveTtsRate}
+                  voiceReplyEnabled={prefs.voiceReplyEnabled}
+                  vibrationEnabled={prefs.vibrationEnabled}
                   onClick={() => {
                     setMoreOpen(false);
                     setActiveTool(id);
@@ -1492,6 +1558,52 @@ export default function App() {
             source: 'image',
           })
         }
+      />
+
+      <BurgerMenu
+        isOpen={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        prefs={prefs}
+        resolvedTheme={resolvedTheme}
+        onChangePrefs={handleChangePrefs}
+        elderMode={elderMode}
+        onToggleElderMode={() => {
+          const next = !elderMode;
+          setElderMode(next);
+          saveElderMode(next);
+        }}
+        lang={lang}
+        onSelectLang={handleSelectLanguage}
+        liveVoice={liveVoice}
+        onChangeLiveVoice={(v) => {
+          setLiveVoice(v);
+          saveLiveVoice(v);
+        }}
+        ttsRate={ttsRate}
+        onChangeTtsRate={(rate) => {
+          setTtsRate(rate);
+          saveTtsRate(rate);
+        }}
+        trustedPerson={trustedPerson}
+        onSaveTrustedPerson={(p) => {
+          saveTrustedPerson(p);
+          setTrustedPerson(p);
+        }}
+        history={history}
+        onOpenHistory={() => setBottomTab('history')}
+        onReplayTutorial={() => setOnboardingOpen(true)}
+        onDeleteAllData={() => {
+          deleteAllLocalData();
+          setPrefs(DEFAULT_PREFERENCES);
+          savePreferences(DEFAULT_PREFERENCES);
+          setHistory([]);
+          setReportedNumbers([]);
+          setTrustedPerson({ name: '', phone: '', familySecretWord: '', circleOptIn: false });
+          setTrainingStats({ answered: 0, correct: 0 });
+          setTrainingMistakes([]);
+          setCheckupScore(null);
+          setVerdict(null);
+        }}
       />
 
       <TopModals

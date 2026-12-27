@@ -1,4 +1,5 @@
 import { normalizePhone } from '../engine/detectionEngine';
+import { type AppPreferences, DEFAULT_PREFERENCES } from '../config/themes';
 import type { PresetVoiceId } from './geminiLiveService';
 import type { CommunityReport, HistoryEntry, TrustedPerson } from '../types/vigie';
 
@@ -19,6 +20,7 @@ const KEYS = {
   demoEnabled: 'vigie_demo_enabled_v1',
   appLang: 'vigie_app_lang_v1',
   langChosen: 'vigie_lang_chosen_v1',
+  preferences: 'vigie_preferences_v1',
 };
 
 function safeGet<T>(key: string, fallback: T): T {
@@ -188,6 +190,15 @@ export function loadLangChosen(): boolean {
 
 export function saveLangChosen(): void {
   safeSet(KEYS.langChosen, true);
+}
+
+export function loadPreferences(): AppPreferences {
+  const saved = safeGet<Partial<AppPreferences>>(KEYS.preferences, {});
+  return { ...DEFAULT_PREFERENCES, ...saved };
+}
+
+export function savePreferences(prefs: AppPreferences): void {
+  safeSet(KEYS.preferences, prefs);
 }
 
 const INITIAL_DEMO_COMMUNITY: CommunityReport[] = [
