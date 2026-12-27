@@ -2,6 +2,9 @@ const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 15;
 const ipHits = new Map<string, { count: number; resetAt: number }>();
 
+const ALLOWED_VOICES = ['Sulafat', 'Vindemiatrix', 'Achird'] as const;
+type AllowedVoice = (typeof ALLOWED_VOICES)[number];
+
 function checkRateLimit(ip: string): boolean {
   const now = Date.now();
   const entry = ipHits.get(ip);
@@ -16,6 +19,7 @@ function checkRateLimit(ip: string): boolean {
 
 interface ReqLike {
   method?: string;
+  body?: unknown;
   headers: Record<string, string | string[] | undefined>;
 }
 
@@ -24,8 +28,23 @@ interface ResLike {
   json: (data: unknown) => void;
 }
 
+function resolveVoiceName(body: unknown): AllowedVoice {
+  try {
+    const parsed = typeof body === 'string' ? JSON.parse(body) : body;
+    const candidate = (parsed as { voiceName?: string; voice?: string } | null)?.voiceName ||
+      (parsed as { voiceName?: string; voice?: string } | null)?.voice;
+    if (candidate && (ALLOWED_VOICES as readonly string[]).includes(candidate)) {
+      return candidate as AllowedVoice;
+    }
+  } catch {
+    // Fallback to default Sulafat
+  }
+  return 'Sulafat';
+}
+
 /**
  * Crée un jeton éphémère à usage unique (uses: 1) pour Gemini Live API.
+ * Valide la voix parmi Sulafat (défaut), Vindemiatrix et Achird.
  * La clé GEMINI_API_KEY ne quitte jamais le serveur.
  */
 export default async function handler(req: ReqLike, res: ResLike) {
@@ -41,6 +60,7 @@ export default async function handler(req: ReqLike, res: ResLike) {
 
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const liveModel = (process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live').trim();
+  const voiceName = resolveVoiceName(req.body);
 
   if (!geminiKey) {
     return res.status(503).json({
@@ -74,6 +94,7 @@ export default async function handler(req: ReqLike, res: ResLike) {
     return res.status(200).json({
       ephemeralToken: data.name,
       liveModel,
+      voiceName,
     });
   } catch {
     return res.status(503).json({

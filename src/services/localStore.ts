@@ -125,7 +125,11 @@ export function saveTtsRate(rate: number): void {
 }
 
 export function loadLiveVoice(): PresetVoiceId {
-  return safeGet<PresetVoiceId>(KEYS.liveVoice, 'Aoede');
+  const saved = safeGet<string>(KEYS.liveVoice, 'Sulafat');
+  if (saved === 'Sulafat' || saved === 'Vindemiatrix' || saved === 'Achird') {
+    return saved;
+  }
+  return 'Sulafat';
 }
 
 export function saveLiveVoice(voice: PresetVoiceId): void {

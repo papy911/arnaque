@@ -42,7 +42,11 @@ import {
   type ThemePalette,
 } from '../config/themes';
 import { type AppLang } from '../i18n/i18n';
-import { PRESET_VOICES, type PresetVoiceId } from '../services/geminiLiveService';
+import {
+  PRESET_VOICES,
+  type PresetVoiceId,
+  previewPresetVoice,
+} from '../services/geminiLiveService';
 import { speakText } from '../services/voiceService';
 import type { HistoryEntry, TrustedPerson } from '../types/vigie';
 import { GuideCharacter } from './GuideCharacter';
@@ -109,6 +113,8 @@ export function BurgerMenu({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [trustedDraft, setTrustedDraft] = useState<TrustedPerson>(trustedPerson);
   const [savedNotice, setSavedNotice] = useState('');
+  const [voicePreviewing, setVoicePreviewing] = useState<PresetVoiceId | null>(null);
+  const [voicePreviewNotice, setVoicePreviewNotice] = useState('');
   const previewLevelRef = useRef(0);
   const previewBarsRef = useRef<number[]>([0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]);
 
@@ -308,7 +314,7 @@ export function BurgerMenu({
                         [
                           { id: 'awa', label: 'Awa', name: 'Awa', voice: 'Sulafat' },
                           { id: 'moussa', label: 'Moussa', name: 'Moussa', voice: 'Achird' },
-                          { id: 'robot', label: 'Robot', name: 'Vigie', voice: 'Aoede' },
+                          { id: 'robot', label: 'Robot', name: 'Vigie', voice: 'Sulafat' },
                         ] as Array<{ id: GuideCharacterType; label: string; name: string; voice: PresetVoiceId }>
                       ).map((g) => (
                         <button
@@ -869,19 +875,36 @@ export function BurgerMenu({
                         </button>
                         <button
                           type="button"
+                          disabled={voicePreviewing === v.id}
                           aria-label={`Écouter ${v.label}`}
-                          onClick={() =>
-                            speakText(
-                              `Bonjour, je suis Vigie avec la voix ${v.label}.`,
-                              ttsRate
-                            )
-                          }
-                          className="v-btn-surface flex min-h-[48px] min-w-[48px] items-center justify-center rounded-lg cursor-pointer"
+                          onClick={async () => {
+                            setVoicePreviewNotice('');
+                            setVoicePreviewing(v.id);
+                            try {
+                              await previewPresetVoice(v.id);
+                            } catch {
+                              setVoicePreviewNotice(
+                                'Voix directe indisponible : écoute via la voix de secours du téléphone.'
+                              );
+                              speakText(
+                                `Bonjour, je suis Vigie. Voix de secours pour ${v.label}.`,
+                                ttsRate
+                              );
+                            } finally {
+                              setVoicePreviewing(null);
+                            }
+                          }}
+                          className="v-btn-surface flex min-h-[48px] min-w-[48px] items-center justify-center rounded-lg cursor-pointer disabled:opacity-50"
                         >
                           <Volume2 className="h-5 w-5" aria-hidden="true" />
                         </button>
                       </div>
                     ))}
+                    {voicePreviewNotice && (
+                      <p className="vigie-meta font-semibold" style={{ color: 'var(--v-caution)' }}>
+                        {voicePreviewNotice}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-2">

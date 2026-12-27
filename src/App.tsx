@@ -494,6 +494,7 @@ export default function App() {
           setIsLiveActive(false);
           setMicNotice(reason);
           setSphereState('idle');
+          playPromptAudio(undefined, reason, lang, effectiveTtsRate);
         },
       });
       liveSessionRef.current = live;

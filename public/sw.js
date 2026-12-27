@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vigie-cache-v3';
+const CACHE_NAME = 'vigie-cache-v4';
 const STATIC_ASSETS = [
   './',
   './index.html',

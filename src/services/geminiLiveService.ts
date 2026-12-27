@@ -1,56 +1,34 @@
 import type { DetectionVerdict } from '../types/vigie';
 
-export type PresetVoiceId = 'Sulafat' | 'Vindemiatrix' | 'Achird' | 'Aoede' | 'Kore' | 'Leda';
+export type PresetVoiceId = 'Sulafat' | 'Vindemiatrix' | 'Achird';
 
 export interface PresetVoiceOption {
   id: PresetVoiceId;
   label: string;
   description: string;
-  linkedGuide?: 'awa' | 'moussa' | 'robot';
 }
 
 /**
- * Voix prédéfinies Gemini Live API :
- * - Awa : Sulafat (défaut) ou Vindemiatrix
- * - Moussa : Achird (défaut)
- * - Robot : Aoede (défaut), Kore ou Leda
+ * Les 3 seules voix Gemini Live actives :
+ * - Sulafat : femme chaleureuse (par défaut)
+ * - Vindemiatrix : femme douce
+ * - Achird : homme amical
  */
 export const PRESET_VOICES: PresetVoiceOption[] = [
   {
     id: 'Sulafat',
-    label: 'Sulafat (Awa)',
-    description: 'Chaleureuse et posée, idéale pour Awa.',
-    linkedGuide: 'awa',
+    label: 'Sulafat',
+    description: 'Femme chaleureuse (par défaut).',
   },
   {
     id: 'Vindemiatrix',
-    label: 'Vindemiatrix (Awa)',
-    description: 'Douce et rassurante, alternative pour Awa.',
-    linkedGuide: 'awa',
+    label: 'Vindemiatrix',
+    description: 'Femme douce et apaisante.',
   },
   {
     id: 'Achird',
-    label: 'Achird (Moussa)',
-    description: 'Amicale et calme, idéale pour Moussa.',
-    linkedGuide: 'moussa',
-  },
-  {
-    id: 'Aoede',
-    label: 'Aoede (Robot)',
-    description: 'Chaleureuse, douce et rassurante.',
-    linkedGuide: 'robot',
-  },
-  {
-    id: 'Kore',
-    label: 'Kore (Robot)',
-    description: 'Claire, posée et très distincte.',
-    linkedGuide: 'robot',
-  },
-  {
-    id: 'Leda',
-    label: 'Leda (Robot)',
-    description: 'Calme, bienveillante et apaisante.',
-    linkedGuide: 'robot',
+    label: 'Achird',
+    description: 'Homme amical et calme.',
   },
 ];
 
@@ -199,22 +177,32 @@ export interface LiveVoiceSession {
 }
 
 export async function startGeminiLiveSession(
-  callbacks: LiveVoiceCallbacks
+  callbacks: LiveVoiceCallbacks,
+  retryCount = 0
 ): Promise<LiveVoiceSession> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new Error('OFFLINE');
   }
 
-  // 1. Request single-use ephemeral token from server (API key never sent to browser)
-  const tokenResp = await fetch('/api/live-token', { method: 'POST' });
+  // 1. Request single-use ephemeral token from server with chosen voiceName (API key never sent to browser)
+  const tokenResp = await fetch('/api/live-token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ voiceName: callbacks.voice }),
+  });
   if (!tokenResp.ok) {
     const errJson = (await tokenResp.json().catch(() => ({}))) as { error?: string };
     throw new Error(errJson.error || 'LIVE_TOKEN_UNAVAILABLE');
   }
-  const { ephemeralToken, liveModel } = (await tokenResp.json()) as {
+  const { ephemeralToken, liveModel, voiceName } = (await tokenResp.json()) as {
     ephemeralToken: string;
     liveModel: string;
+    voiceName?: PresetVoiceId;
   };
+  const activeVoice: PresetVoiceId =
+    voiceName && ['Sulafat', 'Vindemiatrix', 'Achird'].includes(voiceName)
+      ? voiceName
+      : callbacks.voice;
 
   // 2. Open microphone & create AudioContext with TWO dedicated AnalyserNodes (mic + assistant output)
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -407,7 +395,7 @@ export async function startGeminiLiveSession(
               speechConfig: {
                 voiceConfig: {
                   prebuiltVoiceConfig: {
-                    voiceName: callbacks.voice,
+                    voiceName: activeVoice,
                   },
                 },
               },
@@ -581,9 +569,19 @@ export async function startGeminiLiveSession(
       } else if (!closed) {
         cleanupAll();
         if (ev.code !== 1000) {
-          callbacks.onFallbackNeeded(
-            'Session Live terminée (quota ou réseau) : le mode vocal de secours reste disponible.'
-          );
+          if (retryCount < 1 && typeof navigator !== 'undefined' && navigator.onLine) {
+            // Reconnexion automatique une fois si la connexion tombe
+            callbacks.onStatusChange('connecting');
+            startGeminiLiveSession(callbacks, retryCount + 1).catch(() => {
+              callbacks.onFallbackNeeded(
+                'Voix directe interrompue : passage en voix de secours du téléphone.'
+              );
+            });
+          } else {
+            callbacks.onFallbackNeeded(
+              'Voix directe terminée (réseau ou quota) : passage en voix de secours du téléphone.'
+            );
+          }
         }
       }
     };
@@ -608,17 +606,23 @@ export async function startGeminiLiveSession(
 }
 
 /**
- * Permet d'écouter un court échantillon réel d'une des 3 voix (Aoede, Kore, Leda) dans les Réglages.
+ * Permet d'écouter un court échantillon réel de la voix choisie (Sulafat, Vindemiatrix, Achird).
  */
 export async function previewPresetVoice(voice: PresetVoiceId): Promise<void> {
-  const tokenResp = await fetch('/api/live-token', { method: 'POST' });
+  const tokenResp = await fetch('/api/live-token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ voiceName: voice }),
+  });
   if (!tokenResp.ok) {
     throw new Error('PREVIEW_UNAVAILABLE');
   }
-  const { ephemeralToken, liveModel } = (await tokenResp.json()) as {
+  const { ephemeralToken, liveModel, voiceName } = (await tokenResp.json()) as {
     ephemeralToken: string;
     liveModel: string;
+    voiceName?: PresetVoiceId;
   };
+  const activeVoice = voiceName || voice;
 
   const AudioCtx =
     window.AudioContext ||
@@ -648,7 +652,7 @@ export async function previewPresetVoice(voice: PresetVoiceId): Promise<void> {
             generationConfig: {
               responseModalities: ['AUDIO'],
               speechConfig: {
-                voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: activeVoice } },
               },
             },
             systemInstruction: {
