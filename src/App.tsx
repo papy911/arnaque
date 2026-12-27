@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  Volume2,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -45,7 +46,7 @@ import { VerdictModal } from './components/VerdictModal';
 import { VigieSphere } from './components/VigieSphere';
 import { containsSensitiveDictation } from './engine/detectionEngine';
 import { FR_STRINGS } from './i18n/fr';
-import { type AppLang, t } from './i18n/i18n';
+import { type AppLang, hasMissingWolofTranslations, t } from './i18n/i18n';
 import { runVigieAnalysis } from './services/aiClient';
 import { detectActiveCampaign, submitCommunityReport } from './services/communitySync';
 import {
@@ -642,7 +643,7 @@ export default function App() {
           onClick={() => playPromptAudio('home_welcome', t('home_question', 'fr'), lang, effectiveTtsRate)}
           className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl bg-[#EFF3F8] text-[#0B192C] hover:bg-blue-100 cursor-pointer"
         >
-          <RotateCcw className="h-5 w-5" aria-hidden="true" />
+          <Volume2 className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
 
@@ -1098,22 +1099,40 @@ export default function App() {
                   type="button"
                   onClick={() => repeatLastAudio()}
                   aria-label={t('nav_repeat', lang)}
-                  className="vigie-meta flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#EFF3F8] px-3 font-semibold text-[#0B192C] hover:bg-blue-100 cursor-pointer"
+                  className="vigie-meta flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#EFF3F8] px-2.5 font-semibold text-[#0B192C] hover:bg-blue-100 cursor-pointer"
                 >
                   <RotateCcw className="h-5 w-5" aria-hidden="true" />
-                  <span>{t('nav_repeat', lang)}</span>
+                  <span className="hidden sm:inline">{t('nav_repeat', lang)}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleSelectLanguage(lang === 'fr' ? 'wo' : 'fr')}
                   aria-label="Changer la langue Français ou Wolof"
-                  className="vigie-meta flex min-h-[44px] items-center rounded-xl border border-[#1D4ED8] bg-white px-3 font-bold text-[#1D4ED8] cursor-pointer"
+                  className="vigie-meta flex min-h-[44px] items-center rounded-xl border border-[#1D4ED8] bg-white px-2.5 font-bold text-[#1D4ED8] cursor-pointer"
                 >
                   {lang === 'fr' ? 'FR / WO' : 'WO / FR'}
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTopModal('settings')}
+                  aria-label={t('more_settings', lang)}
+                  title={t('more_settings', lang)}
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white text-[#0B192C] hover:bg-[#EFF3F8] cursor-pointer"
+                >
+                  <Settings className="h-5 w-5" aria-hidden="true" />
+                </button>
               </div>
             </div>
+
+            {lang === 'wo' && hasMissingWolofTranslations() && (
+              <div className="mx-auto mt-2 max-w-5xl rounded-xl border border-[#C2410C]/40 bg-orange-50 px-3 py-2 text-left text-[#0B192C]">
+                <p className="vigie-meta">
+                  Traduction wolof en attente de vos textes validés : le français est affiché provisoirement.
+                </p>
+              </div>
+            )}
           </header>
 
           <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-10 pt-4">

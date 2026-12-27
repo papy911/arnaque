@@ -8,7 +8,8 @@ export const UNTRANSLATED_MARKER = 'à traduire';
 
 /**
  * Retourne le texte traduit sans jamais inventer de wolof :
- * si la clé dans wo.json vaut encore "à traduire", affiche le français suivi d'un repère sobre.
+ * si la clé dans wo.json vaut encore "à traduire", replie proprement sur le français
+ * sans polluer chaque bouton avec "[à traduire]".
  */
 export function t(key: TranslationKey, lang: AppLang): string {
   if (lang === 'fr') {
@@ -18,7 +19,7 @@ export function t(key: TranslationKey, lang: AppLang): string {
   if (woVal && woVal !== UNTRANSLATED_MARKER) {
     return woVal;
   }
-  return `${frDict[key]} [à traduire]`;
+  return frDict[key];
 }
 
 export function isKeyUntranslatedInWolof(key: TranslationKey): boolean {
@@ -29,4 +30,10 @@ export function getMissingWolofKeys(): Array<{ key: TranslationKey; fr: string }
   return (Object.keys(frDict) as TranslationKey[])
     .filter((k) => woDict[k] === UNTRANSLATED_MARKER)
     .map((k) => ({ key: k, fr: frDict[k] }));
+}
+
+export function hasMissingWolofTranslations(): boolean {
+  return (Object.keys(frDict) as TranslationKey[]).some(
+    (k) => woDict[k] === UNTRANSLATED_MARKER
+  );
 }
