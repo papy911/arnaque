@@ -45,6 +45,7 @@ import {
 } from './components/SecondaryModals';
 import { VerdictModal } from './components/VerdictModal';
 import { VigieSphere } from './components/VigieSphere';
+import { DEFAULT_GUARDIAN, type GuardianConfig } from './config/guardian';
 import {
   type AppPreferences,
   applyThemeToDocument,
@@ -72,6 +73,7 @@ import {
   loadCommunityReports,
   loadDemoEnabled,
   loadElderMode,
+  loadGuardianConfig,
   loadHistory,
   loadLangChosen,
   loadLiveVoice,
@@ -89,6 +91,7 @@ import {
   saveCheckupScore,
   saveDemoEnabled,
   saveElderMode,
+  saveGuardianConfig,
   saveLangChosen,
   saveLiveVoice,
   saveOnboardingDone,
@@ -128,6 +131,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const [prefs, setPrefs] = useState<AppPreferences>(() => loadPreferences());
+  const [guardian, setGuardian] = useState<GuardianConfig>(() => loadGuardianConfig());
   const [systemDarkTick, setSystemDarkTick] = useState(0);
   const [lang, setLang] = useState<AppLang>(() => loadAppLang());
   const [langChosen, setLangChosen] = useState<boolean>(() => loadLangChosen());
@@ -547,6 +551,32 @@ export default function App() {
     saveLangChosen();
   };
 
+  const isOnHomeScreen =
+    bottomTab === 'verify' &&
+    !menuOpen &&
+    !pasteOpen &&
+    !moreOpen &&
+    !callModeOpen &&
+    !emergencyOpen &&
+    !activeTool &&
+    !topModal &&
+    !verdict;
+
+  const stopActiveVoiceAndMic = () => {
+    stopAllAudio();
+    if (liveSessionRef.current) {
+      liveSessionRef.current.stop();
+      liveSessionRef.current = null;
+      setIsLiveActive(false);
+    }
+    if (fallbackMicRef.current) {
+      fallbackMicRef.current.stop().catch(() => {});
+      fallbackMicRef.current = null;
+      setIsFallbackRecording(false);
+    }
+    audioLevelRef.current = 0;
+  };
+
   const handleGoBack = () => {
     stopAllAudio();
     if (menuOpen) return setMenuOpen(false);
@@ -561,7 +591,7 @@ export default function App() {
   };
 
   const handleGoHome = () => {
-    stopAllAudio();
+    stopActiveVoiceAndMic();
     setMenuOpen(false);
     setPasteOpen(false);
     setMoreOpen(false);
@@ -573,8 +603,34 @@ export default function App() {
       setVerdict(null);
     }
     setBottomTab('verify');
-    if (!isLiveActive) setSphereState('idle');
+    setSphereState('idle');
   };
+
+  // Gestion du bouton Retour matériel/gestuel d'Android sans quitter l'application
+  const handleGoBackRef = useRef(handleGoBack);
+  handleGoBackRef.current = handleGoBack;
+  const isHomeRef = useRef(isOnHomeScreen);
+  isHomeRef.current = isOnHomeScreen;
+
+  useEffect(() => {
+    if (!isOnHomeScreen) {
+      try {
+        window.history.pushState({ vigieOverlay: true }, '');
+      } catch {
+        // Ignore
+      }
+    }
+  }, [isOnHomeScreen]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (!isHomeRef.current) {
+        handleGoBackRef.current();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const statusMap = {
     idle: {
@@ -661,6 +717,7 @@ export default function App() {
           reducedMotion={reducedMotion || !prefs.animationsEnabled}
           sphereStyle={prefs.sphereStyle}
           sphereSize={prefs.sphereSize}
+          guardian={guardian}
           onTapSphere={handleToggleVoiceConversation}
         />
       </div>
@@ -1125,25 +1182,31 @@ export default function App() {
           >
             <div className="mx-auto flex w-full max-w-5xl min-w-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleGoBack}
-                  aria-label={t('nav_back', lang)}
-                  className="v-btn-subtle flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-xl px-2 font-semibold cursor-pointer"
-                >
-                  <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-                  <span className="hidden sm:inline vigie-meta">{t('nav_back', lang)}</span>
-                </button>
+                {!isOnHomeScreen ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleGoBack}
+                      aria-label={t('nav_back', lang)}
+                      className="v-btn-subtle flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-xl px-2 font-semibold cursor-pointer"
+                    >
+                      <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+                      <span className="hidden sm:inline vigie-meta">{t('nav_back', lang)}</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={handleGoHome}
-                  aria-label={t('nav_home', lang)}
-                  className="v-btn-subtle flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-xl px-2 font-semibold cursor-pointer"
-                >
-                  <Home className="h-5 w-5" aria-hidden="true" style={{ color: 'var(--v-primary)' }} />
-                  <span className="hidden sm:inline vigie-meta">{t('nav_home', lang)}</span>
-                </button>
+                    <button
+                      type="button"
+                      onClick={handleGoHome}
+                      aria-label={t('nav_home', lang)}
+                      className="v-btn-subtle flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-xl px-2 font-semibold cursor-pointer"
+                    >
+                      <Home className="h-5 w-5" aria-hidden="true" style={{ color: 'var(--v-primary)' }} />
+                      <span className="hidden sm:inline vigie-meta">{t('nav_home', lang)}</span>
+                    </button>
+                  </>
+                ) : (
+                  <span className="vigie-title truncate px-1">{guardian.name || 'Vigie'}</span>
+                )}
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
@@ -1566,6 +1629,11 @@ export default function App() {
         prefs={prefs}
         resolvedTheme={resolvedTheme}
         onChangePrefs={handleChangePrefs}
+        guardian={guardian}
+        onChangeGuardian={(next) => {
+          setGuardian(next);
+          saveGuardianConfig(next);
+        }}
         elderMode={elderMode}
         onToggleElderMode={() => {
           const next = !elderMode;
@@ -1596,6 +1664,8 @@ export default function App() {
           deleteAllLocalData();
           setPrefs(DEFAULT_PREFERENCES);
           savePreferences(DEFAULT_PREFERENCES);
+          setGuardian(DEFAULT_GUARDIAN);
+          saveGuardianConfig(DEFAULT_GUARDIAN);
           setHistory([]);
           setReportedNumbers([]);
           setTrustedPerson({ name: '', phone: '', familySecretWord: '', circleOptIn: false });

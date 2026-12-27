@@ -1,4 +1,5 @@
 import { normalizePhone } from '../engine/detectionEngine';
+import { DEFAULT_GUARDIAN, type GuardianConfig } from '../config/guardian';
 import { type AppPreferences, DEFAULT_PREFERENCES } from '../config/themes';
 import type { PresetVoiceId } from './geminiLiveService';
 import type { CommunityReport, HistoryEntry, TrustedPerson } from '../types/vigie';
@@ -21,6 +22,7 @@ const KEYS = {
   appLang: 'vigie_app_lang_v1',
   langChosen: 'vigie_lang_chosen_v1',
   preferences: 'vigie_preferences_v1',
+  guardian: 'vigie_guardian_v1',
 };
 
 function safeGet<T>(key: string, fallback: T): T {
@@ -199,6 +201,15 @@ export function loadPreferences(): AppPreferences {
 
 export function savePreferences(prefs: AppPreferences): void {
   safeSet(KEYS.preferences, prefs);
+}
+
+export function loadGuardianConfig(): GuardianConfig {
+  const saved = safeGet<Partial<GuardianConfig>>(KEYS.guardian, {});
+  return { ...DEFAULT_GUARDIAN, ...saved };
+}
+
+export function saveGuardianConfig(cfg: GuardianConfig): void {
+  safeSet(KEYS.guardian, cfg);
 }
 
 const INITIAL_DEMO_COMMUNITY: CommunityReport[] = [

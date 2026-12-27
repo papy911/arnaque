@@ -9,11 +9,21 @@ import {
   Palette,
   RotateCcw,
   Shield,
+  Smile,
   Trash2,
   Volume2,
   X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  DEFAULT_GUARDIAN,
+  GUARDIAN_ACCESSORY_OPTIONS,
+  GUARDIAN_APPEARANCE_OPTIONS,
+  GUARDIAN_EYE_OPTIONS,
+  GUARDIAN_INTENSITY_OPTIONS,
+  GUARDIAN_MOUTH_OPTIONS,
+  type GuardianConfig,
+} from '../config/guardian';
 import { EMERGENCY_LINKS, OFFICIAL_CONTACTS } from '../config/officialContacts';
 import {
   type AppPreferences,
@@ -29,6 +39,7 @@ import { type AppLang } from '../i18n/i18n';
 import { PRESET_VOICES, type PresetVoiceId } from '../services/geminiLiveService';
 import { speakText } from '../services/voiceService';
 import type { HistoryEntry, TrustedPerson } from '../types/vigie';
+import { VigieSphere } from './VigieSphere';
 
 interface BurgerMenuProps {
   isOpen: boolean;
@@ -36,6 +47,8 @@ interface BurgerMenuProps {
   prefs: AppPreferences;
   resolvedTheme: ResolvedThemeResult;
   onChangePrefs: (next: AppPreferences) => void;
+  guardian: GuardianConfig;
+  onChangeGuardian: (next: GuardianConfig) => void;
   elderMode: boolean;
   onToggleElderMode: () => void;
   lang: AppLang;
@@ -53,6 +66,7 @@ interface BurgerMenuProps {
 }
 
 type SectionKey =
+  | 'guardian'
   | 'appearance'
   | 'voice'
   | 'language'
@@ -67,6 +81,8 @@ export function BurgerMenu({
   prefs,
   resolvedTheme,
   onChangePrefs,
+  guardian,
+  onChangeGuardian,
   elderMode,
   onToggleElderMode,
   lang,
@@ -82,10 +98,12 @@ export function BurgerMenu({
   onReplayTutorial,
   onDeleteAllData,
 }: BurgerMenuProps) {
-  const [openSection, setOpenSection] = useState<SectionKey | null>('appearance');
+  const [openSection, setOpenSection] = useState<SectionKey | null>('guardian');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [trustedDraft, setTrustedDraft] = useState<TrustedPerson>(trustedPerson);
   const [savedNotice, setSavedNotice] = useState('');
+  const previewLevelRef = useRef(0);
+  const previewBarsRef = useRef<number[]>([0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]);
 
   useEffect(() => {
     setTrustedDraft(trustedPerson);
@@ -238,6 +256,162 @@ export function BurgerMenu({
 
             {/* Sections repliables */}
             <div className="safe-bottom flex-1 space-y-3 overflow-y-auto p-4">
+              {/* 0. Mon gardien */}
+              {renderSection(
+                'guardian',
+                'Mon gardien',
+                <Smile className="h-5 w-5" />,
+                <div className="space-y-4">
+                  {/* Aperçu en direct */}
+                  <div className="v-card-alt flex flex-col items-center rounded-2xl p-3">
+                    <VigieSphere
+                      state="idle"
+                      audioLevelRef={previewLevelRef}
+                      audioBarsRef={previewBarsRef}
+                      reducedMotion={!prefs.animationsEnabled}
+                      sphereStyle={prefs.sphereStyle}
+                      sphereSize={prefs.sphereSize}
+                      guardian={guardian}
+                      previewOnly
+                    />
+                    <span className="vigie-meta mt-1 font-bold">{guardian.name || 'Vigie'}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="min-w-0 flex-1 space-y-1">
+                      <span className="vigie-meta font-semibold">Nom du gardien</span>
+                      <input
+                        type="text"
+                        value={guardian.name}
+                        maxLength={24}
+                        onChange={(e) => onChangeGuardian({ ...guardian, name: e.target.value })}
+                        placeholder="Vigie"
+                        className="min-h-[48px] w-full rounded-xl border px-3"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => onChangeGuardian(DEFAULT_GUARDIAN)}
+                      className="v-btn-subtle mt-6 flex min-h-[48px] items-center gap-1 rounded-xl px-3 font-semibold cursor-pointer"
+                    >
+                      <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                      <span>Réinitialiser</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="vigie-meta font-semibold">Apparence</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {GUARDIAN_APPEARANCE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChangeGuardian({ ...guardian, appearance: opt.id })}
+                          className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                            guardian.appearance === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="v-card-alt flex min-h-[48px] items-center justify-between gap-2 rounded-xl px-3 cursor-pointer">
+                      <span className="vigie-meta">Corps</span>
+                      <input
+                        type="color"
+                        value={guardian.bodyColor}
+                        onChange={(e) => onChangeGuardian({ ...guardian, bodyColor: e.target.value })}
+                        className="h-8 w-10 cursor-pointer border-0 bg-transparent p-0"
+                      />
+                    </label>
+                    <label className="v-card-alt flex min-h-[48px] items-center justify-between gap-2 rounded-xl px-3 cursor-pointer">
+                      <span className="vigie-meta">Énergie</span>
+                      <input
+                        type="color"
+                        value={guardian.accentColor}
+                        onChange={(e) => onChangeGuardian({ ...guardian, accentColor: e.target.value })}
+                        className="h-8 w-10 cursor-pointer border-0 bg-transparent p-0"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="vigie-meta font-semibold">Yeux</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {GUARDIAN_EYE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChangeGuardian({ ...guardian, eyeShape: opt.id })}
+                          className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                            guardian.eyeShape === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="vigie-meta font-semibold">Bouche</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {GUARDIAN_MOUTH_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChangeGuardian({ ...guardian, mouthShape: opt.id })}
+                          className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                            guardian.mouthShape === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="vigie-meta font-semibold">Accessoire</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {GUARDIAN_ACCESSORY_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChangeGuardian({ ...guardian, accessory: opt.id })}
+                          className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                            guardian.accessory === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="vigie-meta font-semibold">Intensité des animations</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {GUARDIAN_INTENSITY_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChangeGuardian({ ...guardian, animIntensity: opt.id })}
+                          className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                            guardian.animIntensity === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* 1. Apparence */}
               {renderSection(
                 'appearance',
