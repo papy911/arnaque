@@ -16,12 +16,18 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
+  CLOTHES_COLOR_SWATCHES,
   DEFAULT_GUARDIAN,
+  EYE_COLOR_SWATCHES,
   GUARDIAN_ACCESSORY_OPTIONS,
   GUARDIAN_APPEARANCE_OPTIONS,
   GUARDIAN_EYE_OPTIONS,
   GUARDIAN_INTENSITY_OPTIONS,
   GUARDIAN_MOUTH_OPTIONS,
+  GUIDE_BG_OPTIONS,
+  HAIR_COLOR_SWATCHES,
+  SKIN_TONE_SWATCHES,
+  type GuideCharacterType,
   type GuardianConfig,
 } from '../config/guardian';
 import { EMERGENCY_LINKS, OFFICIAL_CONTACTS } from '../config/officialContacts';
@@ -39,6 +45,7 @@ import { type AppLang } from '../i18n/i18n';
 import { PRESET_VOICES, type PresetVoiceId } from '../services/geminiLiveService';
 import { speakText } from '../services/voiceService';
 import type { HistoryEntry, TrustedPerson } from '../types/vigie';
+import { GuideCharacter } from './GuideCharacter';
 import { VigieSphere } from './VigieSphere';
 
 interface BurgerMenuProps {
@@ -256,42 +263,93 @@ export function BurgerMenu({
 
             {/* Sections repliables */}
             <div className="safe-bottom flex-1 space-y-3 overflow-y-auto p-4">
-              {/* 0. Mon gardien */}
+              {/* 0. Mon guide */}
               {renderSection(
                 'guardian',
-                'Mon gardien',
+                'Mon guide',
                 <Smile className="h-5 w-5" />,
                 <div className="space-y-4">
                   {/* Aperçu en direct */}
                   <div className="v-card-alt flex flex-col items-center rounded-2xl p-3">
-                    <VigieSphere
-                      state="idle"
-                      audioLevelRef={previewLevelRef}
-                      audioBarsRef={previewBarsRef}
-                      reducedMotion={!prefs.animationsEnabled}
-                      sphereStyle={prefs.sphereStyle}
-                      sphereSize={prefs.sphereSize}
-                      guardian={guardian}
-                      previewOnly
-                    />
-                    <span className="vigie-meta mt-1 font-bold">{guardian.name || 'Vigie'}</span>
+                    {guardian.characterType === 'robot' ? (
+                      <VigieSphere
+                        state="idle"
+                        audioLevelRef={previewLevelRef}
+                        audioBarsRef={previewBarsRef}
+                        reducedMotion={!prefs.animationsEnabled}
+                        sphereStyle={prefs.sphereStyle}
+                        sphereSize={prefs.sphereSize}
+                        guardian={guardian}
+                        previewOnly
+                      />
+                    ) : (
+                      <GuideCharacter
+                        state="idle"
+                        guardian={guardian}
+                        audioLevelRef={previewLevelRef}
+                        audioBarsRef={previewBarsRef}
+                        reducedMotion={!prefs.animationsEnabled}
+                        sphereSize={prefs.sphereSize}
+                        previewOnly
+                      />
+                    )}
+                    <p className="vigie-meta mt-1" style={{ color: 'var(--v-text-muted)' }}>
+                      {guardian.characterType === 'robot'
+                        ? 'Robot gardien · IA'
+                        : 'Guide SVG animé · fichiers VRM absents'}
+                    </p>
+                  </div>
+
+                  {/* Choix Awa / Moussa / Robot avec voix liée automatiquement */}
+                  <div className="space-y-2">
+                    <p className="vigie-meta font-semibold">Choisir mon guide</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: 'awa', label: 'Awa', name: 'Awa', voice: 'Sulafat' },
+                          { id: 'moussa', label: 'Moussa', name: 'Moussa', voice: 'Achird' },
+                          { id: 'robot', label: 'Robot', name: 'Vigie', voice: 'Aoede' },
+                        ] as Array<{ id: GuideCharacterType; label: string; name: string; voice: PresetVoiceId }>
+                      ).map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => {
+                            onChangeGuardian({
+                              ...guardian,
+                              characterType: g.id,
+                              name: g.name,
+                            });
+                            onChangeLiveVoice(g.voice);
+                          }}
+                          className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                            guardian.characterType === g.id ? 'v-btn-primary' : 'v-btn-subtle'
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between gap-2">
                     <label className="min-w-0 flex-1 space-y-1">
-                      <span className="vigie-meta font-semibold">Nom du gardien</span>
+                      <span className="vigie-meta font-semibold">Nom du guide</span>
                       <input
                         type="text"
                         value={guardian.name}
                         maxLength={24}
                         onChange={(e) => onChangeGuardian({ ...guardian, name: e.target.value })}
-                        placeholder="Vigie"
+                        placeholder="Awa"
                         className="min-h-[48px] w-full rounded-xl border px-3"
                       />
                     </label>
                     <button
                       type="button"
-                      onClick={() => onChangeGuardian(DEFAULT_GUARDIAN)}
+                      onClick={() => {
+                        onChangeGuardian(DEFAULT_GUARDIAN);
+                        onChangeLiveVoice('Sulafat');
+                      }}
                       className="v-btn-subtle mt-6 flex min-h-[48px] items-center gap-1 rounded-xl px-3 font-semibold cursor-pointer"
                     >
                       <RotateCcw className="h-4 w-4" aria-hidden="true" />
@@ -299,101 +357,266 @@ export function BurgerMenu({
                     </button>
                   </div>
 
-                  <div className="space-y-2">
-                    <p className="vigie-meta font-semibold">Apparence</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {GUARDIAN_APPEARANCE_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onChangeGuardian({ ...guardian, appearance: opt.id })}
-                          className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
-                            guardian.appearance === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  {/* Options propres aux guides humains Awa / Moussa */}
+                  {guardian.characterType !== 'robot' ? (
+                    <>
+                      <div className="space-y-2">
+                        <p className="vigie-meta font-semibold">Teinte de peau</p>
+                        <div className="flex flex-wrap gap-2">
+                          {SKIN_TONE_SWATCHES.map((hex) => (
+                            <button
+                              key={hex}
+                              type="button"
+                              aria-label={`Peau ${hex}`}
+                              onClick={() => onChangeGuardian({ ...guardian, skinTone: hex })}
+                              className="h-10 w-10 rounded-full border-2 cursor-pointer"
+                              style={{
+                                backgroundColor: hex,
+                                borderColor:
+                                  guardian.skinTone === hex ? 'var(--v-primary)' : 'var(--v-border)',
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="v-card-alt flex min-h-[48px] items-center justify-between gap-2 rounded-xl px-3 cursor-pointer">
-                      <span className="vigie-meta">Corps</span>
-                      <input
-                        type="color"
-                        value={guardian.bodyColor}
-                        onChange={(e) => onChangeGuardian({ ...guardian, bodyColor: e.target.value })}
-                        className="h-8 w-10 cursor-pointer border-0 bg-transparent p-0"
-                      />
-                    </label>
-                    <label className="v-card-alt flex min-h-[48px] items-center justify-between gap-2 rounded-xl px-3 cursor-pointer">
-                      <span className="vigie-meta">Énergie</span>
-                      <input
-                        type="color"
-                        value={guardian.accentColor}
-                        onChange={(e) => onChangeGuardian({ ...guardian, accentColor: e.target.value })}
-                        className="h-8 w-10 cursor-pointer border-0 bg-transparent p-0"
-                      />
-                    </label>
-                  </div>
+                      <div className="space-y-2">
+                        <p className="vigie-meta font-semibold">Couleur des cheveux</p>
+                        <div className="flex flex-wrap gap-2">
+                          {HAIR_COLOR_SWATCHES.map((hex) => (
+                            <button
+                              key={hex}
+                              type="button"
+                              aria-label={`Cheveux ${hex}`}
+                              onClick={() => onChangeGuardian({ ...guardian, hairColor: hex })}
+                              className="h-10 w-10 rounded-full border-2 cursor-pointer"
+                              style={{
+                                backgroundColor: hex,
+                                borderColor:
+                                  guardian.hairColor === hex ? 'var(--v-primary)' : 'var(--v-border)',
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="vigie-meta font-semibold">Couleur des yeux</p>
+                        <div className="flex flex-wrap gap-2">
+                          {EYE_COLOR_SWATCHES.map((hex) => (
+                            <button
+                              key={hex}
+                              type="button"
+                              aria-label={`Yeux ${hex}`}
+                              onClick={() => onChangeGuardian({ ...guardian, eyeColor: hex })}
+                              className="h-10 w-10 rounded-full border-2 cursor-pointer"
+                              style={{
+                                backgroundColor: hex,
+                                borderColor:
+                                  guardian.eyeColor === hex ? 'var(--v-primary)' : 'var(--v-border)',
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="vigie-meta font-semibold">Couleur des vêtements</p>
+                        <div className="flex flex-wrap gap-2">
+                          {CLOTHES_COLOR_SWATCHES.map((hex) => (
+                            <button
+                              key={hex}
+                              type="button"
+                              aria-label={`Vêtements ${hex}`}
+                              onClick={() => onChangeGuardian({ ...guardian, clothesColor: hex })}
+                              className="h-10 w-10 rounded-full border-2 cursor-pointer"
+                              style={{
+                                backgroundColor: hex,
+                                borderColor:
+                                  guardian.clothesColor === hex ? 'var(--v-primary)' : 'var(--v-border)',
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="vigie-meta font-semibold">Coiffure / couvre-chef</p>
+                        <div className="grid grid-cols-3 gap-2">
+                          {(
+                            [
+                              { id: 'none', label: 'Naturel' },
+                              { id: 'scarf', label: 'Voile' },
+                              { id: 'beanie', label: 'Bonnet' },
+                            ] as const
+                          ).map((hw) => (
+                            <button
+                              key={hw.id}
+                              type="button"
+                              onClick={() => onChangeGuardian({ ...guardian, headwear: hw.id })}
+                              className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                                guardian.headwear === hw.id ? 'v-btn-primary' : 'v-btn-subtle'
+                              }`}
+                            >
+                              {hw.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <label className="v-card-alt flex min-h-[52px] cursor-pointer items-center justify-between gap-3 rounded-xl px-3">
+                        <span className="vigie-meta font-semibold">Lunettes</span>
+                        <input
+                          type="checkbox"
+                          checked={guardian.glasses}
+                          onChange={(e) =>
+                            onChangeGuardian({ ...guardian, glasses: e.target.checked })
+                          }
+                          className="h-6 w-6"
+                          style={{ accentColor: 'var(--v-primary)' }}
+                        />
+                      </label>
+
+                      <div className="space-y-2">
+                        <p className="vigie-meta font-semibold">Fond</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {GUIDE_BG_OPTIONS.map((bg) => (
+                            <button
+                              key={bg.id}
+                              type="button"
+                              onClick={() => onChangeGuardian({ ...guardian, bgStyle: bg.id })}
+                              className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                                guardian.bgStyle === bg.id ? 'v-btn-primary' : 'v-btn-subtle'
+                              }`}
+                            >
+                              {bg.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="vigie-meta font-semibold">Cadrage</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(
+                            [
+                              { id: 'bust', label: 'Buste' },
+                              { id: 'portrait', label: 'Portrait' },
+                            ] as const
+                          ).map((fr) => (
+                            <button
+                              key={fr.id}
+                              type="button"
+                              onClick={() => onChangeGuardian({ ...guardian, framing: fr.id })}
+                              className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                                guardian.framing === fr.id ? 'v-btn-primary' : 'v-btn-subtle'
+                              }`}
+                            >
+                              {fr.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="space-y-2">
+                        <p className="vigie-meta font-semibold">Apparence robot</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {GUARDIAN_APPEARANCE_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => onChangeGuardian({ ...guardian, appearance: opt.id })}
+                              className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                                guardian.appearance === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="v-card-alt flex min-h-[48px] items-center justify-between gap-2 rounded-xl px-3 cursor-pointer">
+                          <span className="vigie-meta">Corps</span>
+                          <input
+                            type="color"
+                            value={guardian.bodyColor}
+                            onChange={(e) => onChangeGuardian({ ...guardian, bodyColor: e.target.value })}
+                            className="h-8 w-10 cursor-pointer border-0 bg-transparent p-0"
+                          />
+                        </label>
+                        <label className="v-card-alt flex min-h-[48px] items-center justify-between gap-2 rounded-xl px-3 cursor-pointer">
+                          <span className="vigie-meta">Énergie</span>
+                          <input
+                            type="color"
+                            value={guardian.accentColor}
+                            onChange={(e) => onChangeGuardian({ ...guardian, accentColor: e.target.value })}
+                            className="h-8 w-10 cursor-pointer border-0 bg-transparent p-0"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="vigie-meta font-semibold">Yeux</p>
+                        <div className="grid grid-cols-3 gap-2">
+                          {GUARDIAN_EYE_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => onChangeGuardian({ ...guardian, eyeShape: opt.id })}
+                              className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                                guardian.eyeShape === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="vigie-meta font-semibold">Bouche</p>
+                        <div className="grid grid-cols-3 gap-2">
+                          {GUARDIAN_MOUTH_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => onChangeGuardian({ ...guardian, mouthShape: opt.id })}
+                              className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                                guardian.mouthShape === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <p className="vigie-meta font-semibold">Accessoire</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {GUARDIAN_ACCESSORY_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => onChangeGuardian({ ...guardian, accessory: opt.id })}
+                              className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
+                                guardian.accessory === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
 
                   <div className="space-y-2">
-                    <p className="vigie-meta font-semibold">Yeux</p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {GUARDIAN_EYE_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onChangeGuardian({ ...guardian, eyeShape: opt.id })}
-                          className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
-                            guardian.eyeShape === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <p className="vigie-meta font-semibold">Bouche</p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {GUARDIAN_MOUTH_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onChangeGuardian({ ...guardian, mouthShape: opt.id })}
-                          className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
-                            guardian.mouthShape === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <p className="vigie-meta font-semibold">Accessoire</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {GUARDIAN_ACCESSORY_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onChangeGuardian({ ...guardian, accessory: opt.id })}
-                          className={`min-h-[48px] rounded-xl px-2 font-semibold cursor-pointer ${
-                            guardian.accessory === opt.id ? 'v-btn-primary' : 'v-btn-subtle'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <p className="vigie-meta font-semibold">Intensité des animations</p>
+                    <p className="vigie-meta font-semibold">Intensité des gestes</p>
                     <div className="grid grid-cols-3 gap-2">
                       {GUARDIAN_INTENSITY_OPTIONS.map((opt) => (
                         <button

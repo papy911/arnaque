@@ -1,32 +1,56 @@
 import type { DetectionVerdict } from '../types/vigie';
 
-export type PresetVoiceId = 'Aoede' | 'Kore' | 'Leda';
+export type PresetVoiceId = 'Sulafat' | 'Vindemiatrix' | 'Achird' | 'Aoede' | 'Kore' | 'Leda';
 
 export interface PresetVoiceOption {
   id: PresetVoiceId;
   label: string;
   description: string;
+  linkedGuide?: 'awa' | 'moussa' | 'robot';
 }
 
 /**
- * 3 voix prédéfinies testées en français sur gemini-3.8-live.
- * Aoede est retenue par défaut pour sa chaleur et son calme rassurant.
+ * Voix prédéfinies Gemini Live API :
+ * - Awa : Sulafat (défaut) ou Vindemiatrix
+ * - Moussa : Achird (défaut)
+ * - Robot : Aoede (défaut), Kore ou Leda
  */
 export const PRESET_VOICES: PresetVoiceOption[] = [
   {
+    id: 'Sulafat',
+    label: 'Sulafat (Awa)',
+    description: 'Chaleureuse et posée, idéale pour Awa.',
+    linkedGuide: 'awa',
+  },
+  {
+    id: 'Vindemiatrix',
+    label: 'Vindemiatrix (Awa)',
+    description: 'Douce et rassurante, alternative pour Awa.',
+    linkedGuide: 'awa',
+  },
+  {
+    id: 'Achird',
+    label: 'Achird (Moussa)',
+    description: 'Amicale et calme, idéale pour Moussa.',
+    linkedGuide: 'moussa',
+  },
+  {
     id: 'Aoede',
-    label: 'Aoede (Recommandée)',
-    description: 'Chaleureuse, douce et rassurante, comme une grande sœur.',
+    label: 'Aoede (Robot)',
+    description: 'Chaleureuse, douce et rassurante.',
+    linkedGuide: 'robot',
   },
   {
     id: 'Kore',
-    label: 'Kore',
+    label: 'Kore (Robot)',
     description: 'Claire, posée et très distincte.',
+    linkedGuide: 'robot',
   },
   {
     id: 'Leda',
-    label: 'Leda',
+    label: 'Leda (Robot)',
     description: 'Calme, bienveillante et apaisante.',
+    linkedGuide: 'robot',
   },
 ];
 

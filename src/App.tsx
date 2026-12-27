@@ -35,6 +35,7 @@ import { CallModeModal } from './components/CallModeModal';
 import { CitizenToolsModal, type CitizenToolId } from './components/CitizenToolsModal';
 import { DesktopDashboard } from './components/DesktopDashboard';
 import { EmergencyModal } from './components/EmergencyModal';
+import { GuideCharacter } from './components/GuideCharacter';
 import { OnboardingModal } from './components/OnboardingModal';
 import {
   HistoryView,
@@ -710,16 +711,28 @@ export default function App() {
       </div>
 
       <div className="my-1 flex justify-center">
-        <VigieSphere
-          state={sphereState}
-          audioLevelRef={audioLevelRef}
-          audioBarsRef={audioBarsRef}
-          reducedMotion={reducedMotion || !prefs.animationsEnabled}
-          sphereStyle={prefs.sphereStyle}
-          sphereSize={prefs.sphereSize}
-          guardian={guardian}
-          onTapSphere={handleToggleVoiceConversation}
-        />
+        {guardian.characterType === 'robot' ? (
+          <VigieSphere
+            state={sphereState}
+            audioLevelRef={audioLevelRef}
+            audioBarsRef={audioBarsRef}
+            reducedMotion={reducedMotion || !prefs.animationsEnabled}
+            sphereStyle={prefs.sphereStyle}
+            sphereSize={prefs.sphereSize}
+            guardian={guardian}
+            onTapSphere={handleToggleVoiceConversation}
+          />
+        ) : (
+          <GuideCharacter
+            state={sphereState}
+            guardian={guardian}
+            audioLevelRef={audioLevelRef}
+            audioBarsRef={audioBarsRef}
+            reducedMotion={reducedMotion || !prefs.animationsEnabled}
+            sphereSize={prefs.sphereSize}
+            onTapGuide={handleToggleVoiceConversation}
+          />
+        )}
       </div>
 
       {/* Sous-titres en direct si activés et conversation vocale en cours */}

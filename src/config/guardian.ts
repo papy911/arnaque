@@ -1,11 +1,26 @@
+export type GuideCharacterType = 'awa' | 'moussa' | 'robot';
 export type GuardianAppearance = 'robot' | 'face_sphere' | 'living_shield' | 'simple_sphere';
 export type GuardianEyeShape = 'round' | 'happy' | 'visor';
 export type GuardianMouthShape = 'smile' | 'line' | 'dot';
 export type GuardianAccessory = 'none' | 'antenna' | 'cap' | 'headphones';
 export type GuardianAnimIntensity = 'low' | 'normal' | 'high';
+export type GuideHeadwear = 'none' | 'scarf' | 'beanie';
+export type GuideBgStyle = 'theme' | 'soft_blue' | 'soft_sand' | 'soft_green';
+export type GuideFraming = 'bust' | 'portrait';
 
 export interface GuardianConfig {
+  characterType: GuideCharacterType;
   name: string;
+  /** Personnalisation commune & guides humains SVG (Awa / Moussa) */
+  skinTone: string;
+  hairColor: string;
+  eyeColor: string;
+  clothesColor: string;
+  glasses: boolean;
+  headwear: GuideHeadwear;
+  bgStyle: GuideBgStyle;
+  framing: GuideFraming;
+  /** Personnalisation spécifique au robot 3D */
   appearance: GuardianAppearance;
   bodyColor: string;
   accentColor: string;
@@ -16,7 +31,16 @@ export interface GuardianConfig {
 }
 
 export const DEFAULT_GUARDIAN: GuardianConfig = {
-  name: 'Vigie',
+  characterType: 'awa',
+  name: 'Awa',
+  skinTone: '#B87A4B',
+  hairColor: '#1E1612',
+  eyeColor: '#2B1B12',
+  clothesColor: '#1D4ED8',
+  glasses: false,
+  headwear: 'none',
+  bgStyle: 'soft_blue',
+  framing: 'bust',
   appearance: 'robot',
   bodyColor: '#E2E8F0',
   accentColor: '#1D4ED8',
@@ -25,6 +49,18 @@ export const DEFAULT_GUARDIAN: GuardianConfig = {
   accessory: 'antenna',
   animIntensity: 'normal',
 };
+
+export const SKIN_TONE_SWATCHES = ['#D8A47F', '#B87A4B', '#965F38', '#734426', '#4F2D19'];
+export const HAIR_COLOR_SWATCHES = ['#1E1612', '#3B281E', '#5B3A29', '#4A4E57'];
+export const EYE_COLOR_SWATCHES = ['#2B1B12', '#4E342E', '#1E3A5F', '#2E4C3E'];
+export const CLOTHES_COLOR_SWATCHES = ['#1D4ED8', '#0F766E', '#334155', '#9A3412', '#047857'];
+
+export const GUIDE_BG_OPTIONS: Array<{ id: GuideBgStyle; label: string; css: string }> = [
+  { id: 'theme', label: 'Thème', css: 'var(--v-card-alt)' },
+  { id: 'soft_blue', label: 'Bleu doux', css: '#DBEAFE' },
+  { id: 'soft_sand', label: 'Sable', css: '#F5EBDC' },
+  { id: 'soft_green', label: 'Vert doux', css: '#DCFCE7' },
+];
 
 export const GUARDIAN_APPEARANCE_OPTIONS: Array<{ id: GuardianAppearance; label: string }> = [
   { id: 'robot', label: 'Robot gardien' },
