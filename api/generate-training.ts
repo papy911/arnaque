@@ -38,7 +38,10 @@ export default async function handler(req: ReqLike, res: ResLike) {
 
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const geminiModel = (process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite').trim();
-  if (!geminiKey) {
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const groqModel = (process.env.GROQ_TEXT_MODEL || 'llama-3.3-70b-versatile').trim();
+
+  if (!geminiKey && !groqKey) {
     return res.status(503).json({ error: 'IA non configurée' });
   }
 
@@ -59,51 +62,94 @@ Niveau 3 = piège très crédible ou vrai message officiel trompeur en apparence
 Alterne aléatoirement entre vraie arnaque (isScam=true) et vrai message normal/officiel (isScam=false).
 N'invente aucun vrai numéro personnel : utilise des exemples génériques comme +221 77 000 00 00.`;
 
-  try {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        geminiModel
-      )}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.85,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: 'OBJECT',
-              properties: {
-                channel: { type: 'STRING' },
-                content: { type: 'STRING' },
-                isScam: { type: 'BOOLEAN' },
-                explanation: { type: 'STRING' },
-                topic: { type: 'STRING' },
+  // 1. Primary: Gemini
+  if (geminiKey) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          geminiModel
+        )}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.85,
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: 'OBJECT',
+                properties: {
+                  channel: { type: 'STRING' },
+                  content: { type: 'STRING' },
+                  isScam: { type: 'BOOLEAN' },
+                  explanation: { type: 'STRING' },
+                  topic: { type: 'STRING' },
+                },
+                required: ['channel', 'content', 'isScam', 'explanation', 'topic'],
               },
-              required: ['channel', 'content', 'isScam', 'explanation', 'topic'],
             },
-          },
-        }),
+          }),
+        }
+      );
+
+      if (resp.ok) {
+        const json = (await resp.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+        };
+        const parts = json.candidates?.[0]?.content?.parts || [];
+        const raw =
+          parts
+            .filter((p) => !p.thought && typeof p.text === 'string')
+            .map((p) => p.text)
+            .join('') || '{}';
+        const parsed = JSON.parse(raw);
+        return res.status(200).json({ provider: 'gemini', item: parsed });
       }
-    );
-
-    if (!resp.ok) {
-      return res.status(502).json({ error: 'Échec génération IA' });
+    } catch {
+      // Fallback to Groq below
     }
-
-    const json = (await resp.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
-    };
-    const parts = json.candidates?.[0]?.content?.parts || [];
-    const raw =
-      parts
-        .filter((p) => !p.thought && typeof p.text === 'string')
-        .map((p) => p.text)
-        .join('') || '{}';
-    const parsed = JSON.parse(raw);
-    return res.status(200).json({ item: parsed });
-  } catch {
-    return res.status(500).json({ error: 'Erreur génération exercice' });
   }
+
+  // 2. Fallback: Groq gratuit
+  if (groqKey) {
+    const models = Array.from(new Set([groqModel, 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant']));
+    for (const model of models) {
+      try {
+        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0.85,
+            response_format: { type: 'json_object' },
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Réponds uniquement en JSON valide avec les champs exacts : {"channel":"SMS|WhatsApp|Appel|Email","content":"...","isScam":true,"explanation":"...","topic":"..."}',
+              },
+              { role: 'user', content: prompt },
+            ],
+          }),
+        });
+
+        if (resp.ok) {
+          const json = (await resp.json()) as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          const raw = json.choices?.[0]?.message?.content || '{}';
+          const parsed = JSON.parse(raw.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim());
+          return res.status(200).json({ provider: 'groq', item: parsed });
+        }
+      } catch {
+        // Try next model
+      }
+    }
+  }
+
+  return res.status(502).json({ error: 'Échec génération IA' });
 }
