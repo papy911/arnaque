@@ -41,7 +41,7 @@ import {
   type ThemeMode,
   type ThemePalette,
 } from '../config/themes';
-import { type AppLang } from '../i18n/i18n';
+import { type AppLang, hasMissingWolofTranslations } from '../i18n/i18n';
 import {
   PRESET_VOICES,
   type PresetVoiceId,
@@ -302,7 +302,7 @@ export function BurgerMenu({
                     <p className="vigie-meta mt-1" style={{ color: 'var(--v-text-muted)' }}>
                       {guardian.characterType === 'robot'
                         ? 'Robot gardien · IA'
-                        : 'Guide SVG animé · fichiers VRM absents'}
+                        : 'Guide animé'}
                     </p>
                   </div>
 
@@ -981,7 +981,12 @@ export function BurgerMenu({
                       lang === 'wo' ? 'v-btn-primary' : 'v-btn-subtle'
                     }`}
                   >
-                    Wolof
+                    <span>Wolof</span>
+                    {hasMissingWolofTranslations() && (
+                      <span className="block text-[11px] font-normal opacity-80">
+                        bientôt disponible
+                      </span>
+                    )}
                   </button>
                 </div>
               )}

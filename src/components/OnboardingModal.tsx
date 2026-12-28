@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { MessageSquare, Mic, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { type AppLang, t } from '../i18n/i18n';
+import { type AppLang, hasMissingWolofTranslations, t } from '../i18n/i18n';
 import { playPromptAudio, stopAllAudio } from '../services/wolofAudioService';
 
 interface OnboardingModalProps {
@@ -175,9 +175,17 @@ export function OnboardingModal({
                   <button
                     type="button"
                     onClick={() => handleChooseLanguage('wo')}
-                    className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3 rounded-xl px-4 text-left cursor-pointer"
+                    className="flex min-h-[60px] min-w-0 flex-1 items-center justify-between gap-3 rounded-xl px-4 text-left cursor-pointer"
                   >
                     <span className="vigie-verdict-word">Wolof</span>
+                    {hasMissingWolofTranslations() && (
+                      <span
+                        className="v-card-alt vigie-meta shrink-0 rounded-full px-2.5 py-0.5 font-semibold"
+                        style={{ color: 'var(--v-caution)' }}
+                      >
+                        bientôt disponible
+                      </span>
+                    )}
                   </button>
                   <button
                     type="button"

@@ -382,6 +382,9 @@ export default function App() {
     } catch {
       setSphereState('idle');
       setMicNotice(FR_STRINGS.micRefused);
+      if (prefs.voiceReplyEnabled) {
+        playPromptAudio(undefined, FR_STRINGS.micRefused, lang, effectiveTtsRate);
+      }
     }
   };
 
@@ -499,11 +502,21 @@ export default function App() {
       });
       liveSessionRef.current = live;
       setIsLiveActive(true);
-    } catch {
-      // Automatic seamless fallback to transcription + text + SpeechSynthesis
-      await startFallbackVoiceTurn(
-        'Quota Live ou réseau lent : bascule automatique en mode transcription + lecture vocale.'
-      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'NotAllowedError' || msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('denied')) {
+        setSphereState('idle');
+        setMicNotice(FR_STRINGS.micRefused);
+        if (prefs.voiceReplyEnabled) {
+          playPromptAudio(undefined, FR_STRINGS.micRefused, lang, effectiveTtsRate);
+        }
+      } else {
+        // Automatic seamless fallback to transcription + text + SpeechSynthesis
+        await startFallbackVoiceTurn(
+          'Quota Live ou réseau lent : bascule automatique en mode transcription + lecture vocale.'
+        );
+      }
     } finally {
       isConnectingVoiceRef.current = false;
     }
@@ -832,8 +845,8 @@ export default function App() {
           onClick={handleToggleVoiceConversation}
         />
 
-        {/* 2. Deux boutons : « Message » et « Photo » (en colonne sur petit écran) */}
-        <div className="grid w-full min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+        {/* 2. Deux boutons : « Message » et « Photo » (en colonne sur mobile et tablette 2 colonnes) */}
+        <div className="grid w-full min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
           <ActionRowButton
             icon={<ClipboardPaste className="h-6 w-6" style={{ color: 'var(--v-primary)' }} />}
             label={t('btn_message', lang)}
@@ -1272,7 +1285,7 @@ export default function App() {
                 style={{ borderColor: 'var(--v-caution)' }}
               >
                 <p className="vigie-meta">
-                  Traduction wolof en attente de vos textes validés : le français est affiché provisoirement.
+                  Wolof : bientôt disponible (textes et audios en attente — le français est affiché provisoirement).
                 </p>
               </div>
             )}
