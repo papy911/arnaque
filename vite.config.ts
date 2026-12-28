@@ -80,7 +80,7 @@ function vigieServerApiPlugin(): Plugin {
         const resAdapter = createResAdapter(res);
 
         if (url === '/api/status' && req.method === 'GET') {
-          await statusHandler({ method: req.method }, resAdapter);
+          await statusHandler({ method: req.method, url: req.url, headers: req.headers }, resAdapter);
           return;
         }
 

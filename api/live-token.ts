@@ -1,3 +1,5 @@
+import { routeLiveToken } from './_aiRouter';
+
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 15;
 const ipHits = new Map<string, { count: number; resetAt: number }>();
@@ -31,22 +33,18 @@ interface ResLike {
 function resolveVoiceName(body: unknown): AllowedVoice {
   try {
     const parsed = typeof body === 'string' ? JSON.parse(body) : body;
-    const candidate = (parsed as { voiceName?: string; voice?: string } | null)?.voiceName ||
+    const candidate =
+      (parsed as { voiceName?: string; voice?: string } | null)?.voiceName ||
       (parsed as { voiceName?: string; voice?: string } | null)?.voice;
     if (candidate && (ALLOWED_VOICES as readonly string[]).includes(candidate)) {
       return candidate as AllowedVoice;
     }
-  } catch {
-    // Fallback to default Sulafat
+  } catch (err) {
+    console.warn('[Vigie API] resolveVoiceName fallback Sulafat:', err instanceof Error ? err.message : 'parse');
   }
   return 'Sulafat';
 }
 
-/**
- * Crée un jeton éphémère à usage unique (uses: 1) pour Gemini Live API.
- * Valide la voix parmi Sulafat (défaut), Vindemiatrix et Achird.
- * La clé GEMINI_API_KEY ne quitte jamais le serveur.
- */
 export default async function handler(req: ReqLike, res: ResLike) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -58,47 +56,22 @@ export default async function handler(req: ReqLike, res: ResLike) {
     return res.status(429).json({ error: 'Trop de sessions vocales, patiente une minute.' });
   }
 
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  const liveModel = (process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live').trim();
   const voiceName = resolveVoiceName(req.body);
+  const routed = await routeLiveToken(voiceName);
 
-  if (!geminiKey) {
-    return res.status(503).json({
-      error: 'Clé GEMINI_API_KEY absente sur le serveur.',
-    });
-  }
-
-  try {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/auth_tokens?key=${encodeURIComponent(
-        geminiKey
-      )}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uses: 1 }),
-      }
-    );
-
-    if (!resp.ok) {
-      return res.status(resp.status === 429 ? 429 : 502).json({
-        error: 'Quota Live atteint ou jeton refusé.',
-      });
-    }
-
-    const data = (await resp.json()) as { name?: string };
-    if (!data.name) {
-      return res.status(502).json({ error: 'Jeton éphémère invalide.' });
-    }
-
+  if (routed.ok && routed.data) {
     return res.status(200).json({
-      ephemeralToken: data.name,
-      liveModel,
-      voiceName,
-    });
-  } catch {
-    return res.status(503).json({
-      error: 'Impossible de créer le jeton vocal éphémère.',
+      provider: 'gemini',
+      ephemeralToken: routed.data.ephemeralToken,
+      liveModel: routed.data.liveModel,
+      voiceName: routed.data.voiceName,
     });
   }
+
+  const lastStatus = routed.attempts[routed.attempts.length - 1]?.httpStatus;
+  const httpCode = lastStatus === 429 ? 429 : !process.env.GEMINI_API_KEY?.trim() ? 503 : 502;
+  return res.status(httpCode).json({
+    provider: 'local',
+    error: routed.userError || 'Impossible de créer le jeton vocal éphémère.',
+  });
 }

@@ -1,3 +1,5 @@
+import { routeTranscription } from './_aiRouter';
+
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 15;
 const ipHits = new Map<string, { count: number; resetAt: number }>();
@@ -36,21 +38,13 @@ export default async function handler(req: ReqLike, res: ResLike) {
     return res.status(429).json({ error: 'Trop de requêtes vocales, patiente une minute.' });
   }
 
-  const groqKey = process.env.GROQ_API_KEY?.trim();
-  const sttModel = (process.env.GROQ_STT_MODEL || 'whisper-large-v3-turbo').trim();
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  const geminiModel = (process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite').trim();
-
-  if (!groqKey && !geminiKey) {
-    return res.status(503).json({
-      error: 'Ajoute ta clé gratuite GROQ_API_KEY ou GEMINI_API_KEY dans Réglages pour activer la voix IA.',
-    });
+  let body: { audioBase64?: string; mimeType?: string } = {};
+  try {
+    body = typeof req.body === 'string' ? JSON.parse(req.body) : ((req.body || {}) as typeof body);
+  } catch (err) {
+    console.error('[Vigie API] /api/transcribe JSON invalide:', err instanceof Error ? err.message : 'parse');
+    return res.status(400).json({ error: 'Requête JSON invalide.' });
   }
-
-  const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {}) as {
-    audioBase64?: string;
-    mimeType?: string;
-  };
 
   if (!body.audioBase64 || typeof body.audioBase64 !== 'string') {
     return res.status(400).json({ error: 'Audio manquant.' });
@@ -60,108 +54,23 @@ export default async function handler(req: ReqLike, res: ResLike) {
   }
 
   const cleanBase64 = body.audioBase64.replace(/^data:[^;]+;base64,/, '');
-  const mimeType = (typeof body.mimeType === 'string' && body.mimeType ? body.mimeType : 'audio/webm').split(';')[0];
+  const mimeType = (
+    typeof body.mimeType === 'string' && body.mimeType ? body.mimeType : 'audio/webm'
+  ).split(';')[0];
 
-  // 1. Primary STT: Groq whisper-large-v3-turbo
-  if (groqKey) {
-    try {
-      const buffer = Buffer.from(cleanBase64, 'base64');
-      const ext = mimeType.includes('wav')
-        ? 'wav'
-        : mimeType.includes('mp4')
-          ? 'm4a'
-          : mimeType.includes('ogg')
-            ? 'ogg'
-            : 'webm';
-
-      const form = new FormData();
-      form.append('file', new Blob([buffer], { type: mimeType }), `voice.${ext}`);
-      form.append('model', sttModel);
-      form.append('language', 'fr');
-      form.append('response_format', 'json');
-
-      const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${groqKey}`,
-        },
-        body: form,
-      });
-
-      if (resp.ok) {
-        const data = (await resp.json()) as { text?: string };
-        return res.status(200).json({ provider: 'groq-whisper', text: (data.text || '').trim() });
-      }
-    } catch {
-      // Fall through to Gemini audio transcription if available
-    }
-  }
-
-  // 2. Fallback STT: Gemini 3.1 Flash-Lite multimodal audio transcription
-  if (geminiKey) {
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          geminiModel
-        )}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: 'Écoute cet audio en français. Si une personne parle distinctement, mets audible=true et écris mot pour mot ce qui est dit dans transcription (sans commentaire). Si aucun mot n’est audible, mets audible=false et transcription="".',
-                  },
-                  {
-                    inlineData: {
-                      mimeType,
-                      data: cleanBase64,
-                    },
-                  },
-                ],
-              },
-            ],
-            generationConfig: {
-              temperature: 0,
-              responseMimeType: 'application/json',
-              responseSchema: {
-                type: 'OBJECT',
-                properties: {
-                  audible: { type: 'BOOLEAN' },
-                  transcription: { type: 'STRING' },
-                },
-                required: ['audible', 'transcription'],
-              },
-            },
-          }),
-        }
-      );
-
-      if (resp.ok) {
-        const json = (await resp.json()) as {
-          candidates?: Array<{
-            content?: { parts?: Array<{ text?: string; thought?: boolean }> };
-          }>;
-        };
-        const partsList = json.candidates?.[0]?.content?.parts || [];
-        const rawJson =
-          partsList
-            .filter((p) => !p.thought && typeof p.text === 'string')
-            .map((p) => p.text)
-            .join('') || '{}';
-        const parsed = JSON.parse(rawJson) as { audible?: boolean; transcription?: string };
-        const text = parsed.audible ? (parsed.transcription || '').trim() : '';
-        return res.status(200).json({ provider: 'gemini-audio', text });
-      }
-    } catch {
-      // Ignore
-    }
+  const routed = await routeTranscription({ cleanBase64, mimeType });
+  if (routed.ok && routed.data) {
+    return res.status(200).json({
+      provider: routed.provider === 'groq' ? 'groq-whisper' : 'gemini-audio',
+      model: routed.model,
+      fallbackReason: routed.fallbackReason,
+      text: routed.data.text,
+    });
   }
 
   return res.status(502).json({
-    error: 'Échec de transcription vocale. Vérifie ta clé API dans Réglages ou écris au clavier.',
+    provider: 'local',
+    fallbackReason: routed.fallbackReason,
+    error: routed.userError || 'Échec de transcription vocale.',
   });
 }

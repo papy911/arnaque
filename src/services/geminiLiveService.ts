@@ -162,8 +162,10 @@ export interface VoiceDiagnosticSnapshot {
   micStatus: string;
   audioLevel: number;
   connectionStatus: string;
+  provider: string;
   model: string;
   voice: string;
+  fallbackReason: string;
   lastEvent: string;
   lastError: string;
 }
@@ -228,7 +230,14 @@ export async function startGeminiLiveSession(
       ? voiceName
       : callbacks.voice;
 
-  diag({ model: liveModel, voice: activeVoice, lastEvent: 'jeton reçu', micStatus: 'demande micro...' });
+  diag({
+    provider: 'gemini',
+    model: liveModel,
+    voice: activeVoice,
+    fallbackReason: '',
+    lastEvent: 'jeton reçu',
+    micStatus: 'demande micro...',
+  });
 
   // 2. Open microphone & reuse synchronously-created AudioContext (iPhone/Android gesture-safe)
   const stream = await navigator.mediaDevices.getUserMedia({

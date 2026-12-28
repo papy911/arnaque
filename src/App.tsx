@@ -156,8 +156,10 @@ export default function App() {
     micStatus: 'inactif',
     audioLevel: 0,
     connectionStatus: 'déconnecté',
+    provider: 'gemini',
     model: 'gemini-3.8-live',
     voice: 'Sulafat',
+    fallbackReason: '',
     lastEvent: 'aucun',
     lastError: '',
   });
@@ -319,6 +321,20 @@ export default function App() {
       allowExternalAI,
       localReportedNumbers: reportedNumbers,
       userConfirmed: extraConfirmed,
+      onDiagnostic: (info) => {
+        if (info.fallbackReason && info.provider === 'local') {
+          setMicNotice(info.fallbackReason);
+        }
+        if (isVoiceDebug) {
+          setVoiceDiag((prev) => ({
+            ...prev,
+            provider: info.provider,
+            fallbackReason: info.fallbackReason || prev.fallbackReason,
+            lastError: info.error || prev.lastError,
+            lastEvent: `analyse (${info.provider})`,
+          }));
+        }
+      },
     });
 
     // Attach campaign detection ("Cette arnaque circule")
@@ -383,10 +399,20 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Fallback voice recording (WAV -> /api/transcribe -> /api/analyze -> SpeechSynthesis)
+  // Fallback voice recording (WAV -> /api/transcribe -> /api/analyze -> SpeechSynthesis « voix de secours »)
   const startFallbackVoiceTurn = async (reasonBanner?: string) => {
-    if (reasonBanner) {
-      setMicNotice(reasonBanner);
+    const notice = reasonBanner
+      ? `${reasonBanner} (voix de secours du téléphone)`
+      : 'Mode vocal de secours actif (voix de secours du téléphone).';
+    setMicNotice(notice);
+    if (isVoiceDebug) {
+      setVoiceDiag((prev) => ({
+        ...prev,
+        provider: 'secours (STT + voix téléphone)',
+        voice: 'voix de secours',
+        fallbackReason: reasonBanner || 'bascule secours',
+        lastEvent: 'mode voix de secours',
+      }));
     }
     try {
       const session = await startMicRecording((level, bars) => {
@@ -557,8 +583,9 @@ export default function App() {
         }
       } else {
         // Automatic seamless fallback to transcription + text + SpeechSynthesis
+        const reasonText = msg || 'Quota Live ou réseau lent';
         await startFallbackVoiceTurn(
-          'Quota Live ou réseau lent : bascule automatique en mode transcription + lecture vocale.'
+          `${reasonText} : bascule automatique en mode transcription + voix de secours.`
         );
       }
     } finally {
@@ -1811,10 +1838,15 @@ export default function App() {
           <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
             <div>Micro : <span className="text-emerald-300">{voiceDiag.micStatus}</span></div>
             <div>Connexion : <span className="text-amber-300">{voiceDiag.connectionStatus}</span></div>
+            <div>Fournisseur : <span className="text-cyan-300">{voiceDiag.provider}</span></div>
             <div>Modèle : <span className="text-sky-200">{voiceDiag.model}</span></div>
             <div>Voix : <span className="text-sky-200">{voiceDiag.voice}</span></div>
-            <div className="col-span-2 truncate">
+            <div className="truncate">
               Dernier événement : <span className="text-white">{voiceDiag.lastEvent}</span>
+            </div>
+            <div className="col-span-2 truncate">
+              Raison bascule :{' '}
+              <span className="text-amber-200">{voiceDiag.fallbackReason || 'aucune'}</span>
             </div>
             <div className="col-span-2 truncate">
               Dernière erreur :{' '}
