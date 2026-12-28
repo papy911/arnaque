@@ -1,4 +1,4 @@
-import { routeAnalysis } from './_aiRouter';
+import { routeAnalysis } from './_aiRouter.js';
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 20;

@@ -1,4 +1,4 @@
-import { probeProvidersLive, validateGroqKeyFormat } from './_aiRouter';
+import { probeProvidersLive, validateGroqKeyFormat } from './_aiRouter.js';
 
 const PROBE_WINDOW_MS = 60_000;
 const PROBE_LIMIT = 6;

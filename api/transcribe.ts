@@ -1,4 +1,4 @@
-import { routeTranscription } from './_aiRouter';
+import { routeTranscription } from './_aiRouter.js';
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 15;
