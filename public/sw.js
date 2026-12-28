@@ -1,8 +1,9 @@
-const CACHE_NAME = 'vigie-cache-v5';
+const CACHE_NAME = 'vigie-cache-v6';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './pcm-capture-worklet.js',
   './audio/wo/lang_fr.mp3',
   './audio/wo/lang_wo.mp3',
   './audio/wo/home_welcome.mp3',

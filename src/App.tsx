@@ -62,6 +62,7 @@ import {
   type LiveVoiceSession,
   type PresetVoiceId,
   startGeminiLiveSession,
+  type VoiceDiagnosticSnapshot,
 } from './services/geminiLiveService';
 import {
   addHistoryEntry,
@@ -145,6 +146,22 @@ export default function App() {
   const [vigieSubtitle, setVigieSubtitle] = useState('');
   const [micNotice, setMicNotice] = useState('');
   const [sensitiveAlert, setSensitiveAlert] = useState('');
+  const isVoiceDebug = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('debug') === 'voix',
+    []
+  );
+  const [voiceDiag, setVoiceDiag] = useState<VoiceDiagnosticSnapshot>({
+    micStatus: 'inactif',
+    audioLevel: 0,
+    connectionStatus: 'déconnecté',
+    model: 'gemini-3.8-live',
+    voice: 'Sulafat',
+    lastEvent: 'aucun',
+    lastError: '',
+  });
+  const lastDiagFrameRef = useRef(0);
 
   const [pasteOpen, setPasteOpen] = useState(false);
   const [draftText, setDraftText] = useState('');
@@ -448,6 +465,20 @@ export default function App() {
     }
 
     // Start real-time Gemini Live voice-to-voice session
+    // IMPORTANT iPhone/Android : créer et réveiller AudioContext de façon synchrone dès le clic (avant tout await)
+    let gestureAudioCtx: AudioContext | undefined;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      gestureAudioCtx = new AudioCtx();
+      if (gestureAudioCtx.state === 'suspended') {
+        void gestureAudioCtx.resume();
+      }
+    } catch {
+      gestureAudioCtx = undefined;
+    }
+
     isConnectingVoiceRef.current = true;
     setUserSubtitle('');
     setVigieSubtitle('');
@@ -456,6 +487,12 @@ export default function App() {
       const live = await startGeminiLiveSession({
         voice: liveVoice,
         isElderMode: elderMode,
+        audioCtx: gestureAudioCtx,
+        onDiagnostic: (patch) => {
+          if (isVoiceDebug) {
+            setVoiceDiag((prev) => ({ ...prev, ...patch }));
+          }
+        },
         onStatusChange: (st) => {
           if (st === 'connecting' || st === 'thinking') setSphereState('thinking');
           else if (st === 'listening') setSphereState('listening');
@@ -468,6 +505,13 @@ export default function App() {
         onAudioFrame: (_src, level, bars) => {
           audioLevelRef.current = level;
           audioBarsRef.current = bars;
+          if (isVoiceDebug) {
+            const now = performance.now();
+            if (now - lastDiagFrameRef.current > 120) {
+              lastDiagFrameRef.current = now;
+              setVoiceDiag((prev) => ({ ...prev, audioLevel: Math.round(level * 100) }));
+            }
+          }
         },
         onSubtitle: (role, text) => {
           if (role === 'user') {
@@ -1753,6 +1797,34 @@ export default function App() {
           setVerdict(null);
         }}
       />
+
+      {isVoiceDebug && (
+        <aside
+          aria-label="Diagnostic vocal"
+          className="fixed bottom-3 left-3 right-3 z-50 mx-auto max-w-lg rounded-2xl border bg-[#0b192c]/95 p-3 font-mono text-xs text-white shadow-2xl"
+          style={{ borderColor: '#38bdf8' }}
+        >
+          <div className="mb-1.5 flex items-center justify-between font-bold text-sky-300">
+            <span>DIAGNOSTIC VOIX (?debug=voix)</span>
+            <span>Niveau: {voiceDiag.audioLevel}%</span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+            <div>Micro : <span className="text-emerald-300">{voiceDiag.micStatus}</span></div>
+            <div>Connexion : <span className="text-amber-300">{voiceDiag.connectionStatus}</span></div>
+            <div>Modèle : <span className="text-sky-200">{voiceDiag.model}</span></div>
+            <div>Voix : <span className="text-sky-200">{voiceDiag.voice}</span></div>
+            <div className="col-span-2 truncate">
+              Dernier événement : <span className="text-white">{voiceDiag.lastEvent}</span>
+            </div>
+            <div className="col-span-2 truncate">
+              Dernière erreur :{' '}
+              <span className={voiceDiag.lastError ? 'text-rose-400' : 'text-slate-400'}>
+                {voiceDiag.lastError || 'aucune'}
+              </span>
+            </div>
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

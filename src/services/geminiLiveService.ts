@@ -158,9 +158,21 @@ class VigiePcmCaptureProcessor extends AudioWorkletProcessor {
 registerProcessor('vigie-pcm-capture', VigiePcmCaptureProcessor);
 `;
 
+export interface VoiceDiagnosticSnapshot {
+  micStatus: string;
+  audioLevel: number;
+  connectionStatus: string;
+  model: string;
+  voice: string;
+  lastEvent: string;
+  lastError: string;
+}
+
 export interface LiveVoiceCallbacks {
   voice: PresetVoiceId;
   isElderMode?: boolean;
+  /** AudioContext créé et réveillé (resume) de façon synchrone dès le clic (iOS / Android) */
+  audioCtx?: AudioContext;
   onStatusChange: (status: 'connecting' | 'listening' | 'speaking' | 'thinking' | 'closed') => void;
   /** Real acoustic volume from Mic AnalyserNode OR Output AnalyserNode */
   onAudioFrame: (source: 'user' | 'assistant' | 'idle', level01: number, bars: number[]) => void;
@@ -169,6 +181,8 @@ export interface LiveVoiceCallbacks {
   onRunDetectionTool: (contenu: string) => Promise<DetectionVerdict>;
   /** Triggered if ephemeral token or WebSocket fails (quota/network) so caller switches to fallback */
   onFallbackNeeded: (reason: string) => void;
+  /** Optional diagnostic telemetry (?debug=voix) */
+  onDiagnostic?: (patch: Partial<VoiceDiagnosticSnapshot>) => void;
 }
 
 export interface LiveVoiceSession {
@@ -180,9 +194,16 @@ export async function startGeminiLiveSession(
   callbacks: LiveVoiceCallbacks,
   retryCount = 0
 ): Promise<LiveVoiceSession> {
+  const diag = (patch: Partial<VoiceDiagnosticSnapshot>) => {
+    callbacks.onDiagnostic?.(patch);
+  };
+
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    diag({ connectionStatus: 'hors ligne', lastError: 'OFFLINE' });
     throw new Error('OFFLINE');
   }
+
+  diag({ connectionStatus: 'demande jeton...', voice: callbacks.voice, lastEvent: 'fetch /api/live-token', lastError: '' });
 
   // 1. Request single-use ephemeral token from server with chosen voiceName (API key never sent to browser)
   const tokenResp = await fetch('/api/live-token', {
@@ -192,7 +213,10 @@ export async function startGeminiLiveSession(
   });
   if (!tokenResp.ok) {
     const errJson = (await tokenResp.json().catch(() => ({}))) as { error?: string };
-    throw new Error(errJson.error || 'LIVE_TOKEN_UNAVAILABLE');
+    const reason = errJson.error || `LIVE_TOKEN_HTTP_${tokenResp.status}`;
+    console.error('[Vigie Live] Échec jeton éphémère:', tokenResp.status, reason);
+    diag({ connectionStatus: 'échec jeton', lastError: reason });
+    throw new Error(reason);
   }
   const { ephemeralToken, liveModel, voiceName } = (await tokenResp.json()) as {
     ephemeralToken: string;
@@ -204,7 +228,9 @@ export async function startGeminiLiveSession(
       ? voiceName
       : callbacks.voice;
 
-  // 2. Open microphone & create AudioContext with TWO dedicated AnalyserNodes (mic + assistant output)
+  diag({ model: liveModel, voice: activeVoice, lastEvent: 'jeton reçu', micStatus: 'demande micro...' });
+
+  // 2. Open microphone & reuse synchronously-created AudioContext (iPhone/Android gesture-safe)
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       echoCancellation: true,
@@ -212,11 +238,15 @@ export async function startGeminiLiveSession(
       autoGainControl: true,
     },
   });
+  diag({ micStatus: 'actif', lastEvent: 'micro autorisé' });
 
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  const audioCtx = new AudioCtx();
+  const audioCtx =
+    callbacks.audioCtx && callbacks.audioCtx.state !== 'closed'
+      ? callbacks.audioCtx
+      : new AudioCtx();
   if (audioCtx.state === 'suspended') {
     await audioCtx.resume();
   }
@@ -232,13 +262,18 @@ export async function startGeminiLiveSession(
   outputAnalyser.smoothingTimeConstant = 0.72;
   outputAnalyser.connect(audioCtx.destination);
 
-  // Capture 16 kHz mono PCM chunks via modern AudioWorkletNode (off main UI thread)
-  const workletBlob = new Blob([PCM_WORKLET_SOURCE], { type: 'application/javascript' });
-  const workletUrl = URL.createObjectURL(workletBlob);
+  // Capture 16 kHz mono PCM chunks via same-origin AudioWorkletNode (CSP-safe on iOS/Android/Vercel)
   try {
-    await audioCtx.audioWorklet.addModule(workletUrl);
-  } finally {
-    URL.revokeObjectURL(workletUrl);
+    await audioCtx.audioWorklet.addModule('./pcm-capture-worklet.js');
+  } catch (workletErr) {
+    console.warn('[Vigie Live] Repli worklet blob:', workletErr instanceof Error ? workletErr.message : 'err');
+    const workletBlob = new Blob([PCM_WORKLET_SOURCE], { type: 'application/javascript' });
+    const workletUrl = URL.createObjectURL(workletBlob);
+    try {
+      await audioCtx.audioWorklet.addModule(workletUrl);
+    } finally {
+      URL.revokeObjectURL(workletUrl);
+    }
   }
 
   const workletNode = new AudioWorkletNode(audioCtx, 'vigie-pcm-capture');
@@ -334,9 +369,41 @@ export async function startGeminiLiveSession(
   let userTranscriptAcc = '';
   let assistantTranscriptAcc = '';
 
+  // Manual VAD (activityStart / activityEnd) + 8-second response watchdog
+  const useManualVad = true;
+  let speechActive = false;
+  let lastVoiceAt = 0;
+  let responseWatchdogId: number | null = null;
+  const preSpeechRing: string[] = [];
+  const PRE_SPEECH_MAX_CHUNKS = 3; // ~300 ms look-back
+  const SPEECH_RMS_THRESHOLD = 0.018;
+  const SILENCE_HANGOVER_MS = 700;
+  const RESPONSE_WATCHDOG_MS = 8000;
+
+  const clearResponseWatchdog = () => {
+    if (responseWatchdogId !== null) {
+      window.clearTimeout(responseWatchdogId);
+      responseWatchdogId = null;
+    }
+  };
+
+  const armResponseWatchdog = () => {
+    clearResponseWatchdog();
+    responseWatchdogId = window.setTimeout(() => {
+      if (closed) return;
+      console.warn('[Vigie Live] Watchdog 8s expiré : aucune transcription ni réponse reçue.');
+      diag({ connectionStatus: 'timeout 8s', lastError: 'Aucune réponse après 8 secondes' });
+      cleanupAll();
+      callbacks.onFallbackNeeded(
+        'Aucune réponse vocale reçue après 8 secondes : passage au mode vocal de secours.'
+      );
+    }, RESPONSE_WATCHDOG_MS);
+  };
+
   const cleanupAll = () => {
     if (closed) return;
     closed = true;
+    clearResponseWatchdog();
     cancelAnimationFrame(rafId);
     flushAssistantAudio();
     try {
@@ -351,29 +418,80 @@ export async function startGeminiLiveSession(
     audioCtx.close().catch(() => {});
     try {
       if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-        ws.close();
+        ws.close(1000, 'user_stop');
       }
     } catch {
       // Ignore
     }
+    diag({ micStatus: 'arrêté', connectionStatus: 'fermée', audioLevel: 0 });
     callbacks.onAudioFrame('idle', 0, [0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08]);
     callbacks.onStatusChange('closed');
   };
 
   workletNode.port.onmessage = (ev: MessageEvent<Float32Array>) => {
     if (closed || !setupDone || ws.readyState !== WebSocket.OPEN) return;
-    const pcm16 = downsampleTo16kInt16(ev.data, audioCtx.sampleRate);
+    const samples = ev.data;
+    let sumSq = 0;
+    for (let i = 0; i < samples.length; i++) sumSq += samples[i] * samples[i];
+    const rms = Math.sqrt(sumSq / samples.length);
+
+    const pcm16 = downsampleTo16kInt16(samples, audioCtx.sampleRate);
     const b64 = int16ToBase64(pcm16);
-    ws.send(
-      JSON.stringify({
-        realtimeInput: {
-          audio: {
-            mimeType: 'audio/pcm;rate=16000',
-            data: b64,
+    const nowMs = Date.now();
+
+    if (useManualVad) {
+      if (rms >= SPEECH_RMS_THRESHOLD) {
+        lastVoiceAt = nowMs;
+        if (!speechActive) {
+          speechActive = true;
+          clearResponseWatchdog();
+          // Barge-in local: flush playback when user starts talking
+          if (activeSources.size > 0) flushAssistantAudio();
+          ws.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
+          diag({ lastEvent: 'activityStart (voix détectée)' });
+          for (const prevChunk of preSpeechRing) {
+            ws.send(
+              JSON.stringify({
+                realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: prevChunk } },
+              })
+            );
+          }
+          preSpeechRing.length = 0;
+        }
+        ws.send(
+          JSON.stringify({
+            realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: b64 } },
+          })
+        );
+      } else if (speechActive) {
+        ws.send(
+          JSON.stringify({
+            realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: b64 } },
+          })
+        );
+        if (nowMs - lastVoiceAt >= SILENCE_HANGOVER_MS) {
+          speechActive = false;
+          ws.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
+          diag({ lastEvent: 'activityEnd (attente réponse 8s max)' });
+          callbacks.onStatusChange('thinking');
+          armResponseWatchdog();
+        }
+      } else {
+        preSpeechRing.push(b64);
+        if (preSpeechRing.length > PRE_SPEECH_MAX_CHUNKS) preSpeechRing.shift();
+      }
+    } else {
+      ws.send(
+        JSON.stringify({
+          realtimeInput: {
+            audio: {
+              mimeType: 'audio/pcm;rate=16000',
+              data: b64,
+            },
           },
-        },
-      })
-    );
+        })
+      );
+    }
   };
 
   await new Promise<void>((resolve, reject) => {
@@ -402,6 +520,15 @@ export async function startGeminiLiveSession(
             },
             inputAudioTranscription: {},
             outputAudioTranscription: {},
+            ...(useManualVad
+              ? {
+                  realtimeInputConfig: {
+                    automaticActivityDetection: {
+                      disabled: true,
+                    },
+                  },
+                }
+              : {}),
             tools: [
               {
                 functionDeclarations: [
@@ -462,6 +589,7 @@ export async function startGeminiLiveSession(
         if (msg.setupComplete) {
           window.clearTimeout(connectTimeout);
           setupDone = true;
+          diag({ connectionStatus: 'connecté (Live)', lastEvent: 'setupComplete' });
           callbacks.onStatusChange('listening');
           resolve();
           return;
@@ -469,6 +597,8 @@ export async function startGeminiLiveSession(
 
         // Tool Call: Vigie deterministic detection engine
         if (msg.toolCall?.functionCalls?.length) {
+          clearResponseWatchdog();
+          diag({ lastEvent: 'toolCall: analyser_contenu' });
           callbacks.onStatusChange('thinking');
           for (const fc of msg.toolCall.functionCalls) {
             if (fc.name === 'analyser_contenu') {
@@ -512,22 +642,28 @@ export async function startGeminiLiveSession(
         }
 
         if (sc.inputTranscription?.text) {
+          clearResponseWatchdog();
           userTranscriptAcc += sc.inputTranscription.text;
+          diag({ lastEvent: 'inputTranscription' });
           callbacks.onSubtitle('user', userTranscriptAcc.trim(), false);
         }
 
         if (sc.outputTranscription?.text) {
+          clearResponseWatchdog();
           if (userTranscriptAcc) {
             callbacks.onSubtitle('user', userTranscriptAcc.trim(), true);
             userTranscriptAcc = '';
           }
           assistantTranscriptAcc += sc.outputTranscription.text;
+          diag({ lastEvent: 'outputTranscription' });
           callbacks.onSubtitle('vigie', assistantTranscriptAcc.trim(), false);
         }
 
         if (sc.modelTurn?.parts) {
           for (const part of sc.modelTurn.parts) {
             if (part.inlineData?.data) {
+              clearResponseWatchdog();
+              diag({ lastEvent: 'audio reçu (24 kHz)' });
               callbacks.onStatusChange('speaking');
               enqueueAssistantPcm24k(part.inlineData.data);
             }
@@ -535,6 +671,8 @@ export async function startGeminiLiveSession(
         }
 
         if (sc.turnComplete) {
+          clearResponseWatchdog();
+          diag({ lastEvent: 'turnComplete' });
           if (assistantTranscriptAcc) {
             callbacks.onSubtitle('vigie', assistantTranscriptAcc.trim(), true);
             assistantTranscriptAcc = '';
@@ -543,12 +681,16 @@ export async function startGeminiLiveSession(
             callbacks.onStatusChange('listening');
           }
         }
-      } catch {
-        // Ignore malformed frame
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Frame invalide';
+        console.error('[Vigie Live] Erreur traitement message WebSocket:', msg);
+        diag({ lastError: `onmessage: ${msg}` });
       }
     };
 
     ws.onerror = () => {
+      console.error('[Vigie Live] Erreur WebSocket (sans jeton)');
+      diag({ connectionStatus: 'erreur WebSocket', lastError: 'LIVE_WS_ERROR' });
       if (!setupDone) {
         window.clearTimeout(connectTimeout);
         cleanupAll();
@@ -562,6 +704,13 @@ export async function startGeminiLiveSession(
     };
 
     ws.onclose = (ev) => {
+      const safeReason = (ev.reason || '').replace(/access_token=[^&\s]+/gi, 'access_token=***');
+      console.warn('[Vigie Live] WebSocket fermé:', ev.code, safeReason);
+      diag({
+        connectionStatus: `fermé (${ev.code})`,
+        lastEvent: `ws.close ${ev.code}`,
+        lastError: ev.code !== 1000 ? `WS ${ev.code}${safeReason ? ': ' + safeReason : ''}` : '',
+      });
       if (!setupDone) {
         window.clearTimeout(connectTimeout);
         cleanupAll();
