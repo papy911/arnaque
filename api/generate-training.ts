@@ -39,7 +39,7 @@ export default async function handler(req: ReqLike, res: ResLike) {
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const geminiModel = (process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite').trim();
   const groqKey = process.env.GROQ_API_KEY?.trim();
-  const groqModel = (process.env.GROQ_TEXT_MODEL || 'llama-3.3-70b-versatile').trim();
+  const groqModel = (process.env.GROQ_TEXT_MODEL || 'openai/gpt-oss-120b').trim();
 
   if (!geminiKey && !groqKey) {
     return res.status(503).json({ error: 'IA non configurée' });
@@ -113,7 +113,7 @@ N'invente aucun vrai numéro personnel : utilise des exemples génériques comme
 
   // 2. Fallback: Groq gratuit
   if (groqKey) {
-    const models = Array.from(new Set([groqModel, 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant']));
+    const models = Array.from(new Set([groqModel, 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']));
     for (const model of models) {
       try {
         const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
