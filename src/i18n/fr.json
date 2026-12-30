@@ -26,9 +26,9 @@
   "btn_close": "Fermer",
 
   "status_idle": "Je suis prêt à t’aider.",
-  "status_listening": "Parle, je t’écoute maintenant.",
-  "status_thinking": "Patiente, je vérifie les indices…",
-  "status_speaking": "Écoute la réponse de Vigie.",
+  "status_listening": "J'écoute",
+  "status_thinking": "Je réfléchis",
+  "status_speaking": "Je parle",
   "status_offline": "Sans Internet : vérification locale active.",
 
   "demo_title_1": "Tu as un doute ? Parle-moi.",

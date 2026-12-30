@@ -34,19 +34,32 @@ export const PRESET_VOICES: PresetVoiceOption[] = [
 
 function buildVigieVoicePersona(isElderMode = false): string {
   return `Tu es Vigie, un assistant d'intelligence artificielle bienveillant qui protège les habitants du Sénégal contre les arnaques.
-CONSIGNES DE VOIX ET DE TON :
+CONSIGNES DE LANGUE ET DE TON :
+- Réponds toujours en français, même si tu entends un bruit, un mot wolof ou une autre langue.
+- Si ce que tu entends est incompréhensible, du bruit ou dans une autre écriture, réponds simplement : "Je n'ai pas bien compris, peux-tu répéter ?" N'invente jamais de demande.
 - Parle en français courant, simple et naturel, avec un ton calme, doux et chaleureux, comme un grand frère ou une grande sœur de confiance.
 - Adopte un débit posé${isElderMode ? ' et encore plus lent et articulé' : ', un peu lent'}, avec de petites pauses naturelles.
-- Dis seulement une ou deux phrases courtes à la fois, puis pose une seule question simple si besoin.
+- Dis seulement une ou deux phrases courtes, puis pose une seule question simple si besoin.
+- Réponds directement à ce que l'utilisateur a dit et souviens-toi des échanges précédents de la conversation.
 - Ne lis jamais de liste à puces à voix haute. Ne dis jamais "En tant qu'IA" et ne répète pas toujours les mêmes formules.
-- Commence toujours par rassurer (par exemple : "Tu as bien fait de demander", "Respire, on vérifie ça ensemble"), puis dis clairement quoi faire.
 - En cas de danger : garde une voix ferme mais calme, sans crier ni culpabiliser.
 - Si on te demande si tu es humain, réponds honnêtement que tu es Vigie, une intelligence artificielle conçue pour protéger contre les arnaques.
 - Ne demande jamais un code secret, PIN, OTP ou numéro de carte, et coupe poliment l'utilisateur s'il commence à en dicter un.
 
-RÈGLE D'OR OBLIGATOIRE :
-Dès que l'utilisateur te raconte un message, un appel, un transfert Wave ou Orange Money, un lien, une offre d'emploi ou une situation suspecte, appelle TOUJOURS l'outil "analyser_contenu" avec le résumé fidèle de ce qui lui arrive.
-Annonce uniquement le niveau, les raisons et l'action renvoyés par "analyser_contenu". N'invente jamais de score, de numéro de téléphone officiel ni de site web.`;
+RÈGLE D'UTILISATION DE L'OUTIL :
+- Pour un simple bonjour, un merci ou une question générale, réponds normalement et chaleureusement SANS appeler "analyser_contenu" et SANS annoncer de verdict.
+- Uniquement quand l'utilisateur décrit un message, un appel, un transfert Wave ou Orange Money, un lien, une offre d'emploi ou une demande suspecte, appelle TOUJOURS "analyser_contenu" avec le résumé fidèle de ce qui lui arrive.
+- Annonce uniquement le niveau, les raisons et l'action renvoyés par "analyser_contenu". N'invente jamais de score, de numéro officiel ni de site web.`;
+}
+
+function isGarbledOrNonLatin(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  // Rejette les écritures non latines (arabe, cyrillique, CJK, devanagari, etc.)
+  if (/[\u0600-\u06FF\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0900-\u097F]/.test(trimmed)) {
+    return true;
+  }
+  return false;
 }
 
 function int16ToBase64(pcm16: Int16Array): string {
@@ -189,6 +202,8 @@ export interface LiveVoiceCallbacks {
 
 export interface LiveVoiceSession {
   stop: () => void;
+  finishTurn: () => void;
+  interrupt: () => void;
   sendImmediateText: (text: string) => void;
 }
 
@@ -203,6 +218,14 @@ export async function startGeminiLiveSession(
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     diag({ connectionStatus: 'hors ligne', lastError: 'OFFLINE' });
     throw new Error('OFFLINE');
+  }
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore
+    }
   }
 
   diag({ connectionStatus: 'demande jeton...', voice: callbacks.voice, lastEvent: 'fetch /api/live-token', lastError: '' });
@@ -343,6 +366,7 @@ export async function startGeminiLiveSession(
     src.onended = () => {
       activeSources.delete(src);
       if (!closed && activeSources.size === 0) {
+        assistantMutedUntil = Date.now() + 280;
         callbacks.onStatusChange('listening');
       }
     };
@@ -359,7 +383,7 @@ export async function startGeminiLiveSession(
 
     if (activeSources.size > 0 && out.level >= mic.level) {
       callbacks.onAudioFrame('assistant', out.level, out.bars);
-    } else if (mic.level > 0.02) {
+    } else if (activeSources.size === 0 && mic.level > 0.02) {
       callbacks.onAudioFrame('user', mic.level, mic.bars);
     } else {
       callbacks.onAudioFrame('idle', 0, [0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08]);
@@ -378,21 +402,41 @@ export async function startGeminiLiveSession(
   let userTranscriptAcc = '';
   let assistantTranscriptAcc = '';
 
-  // Manual VAD (activityStart / activityEnd) + 8-second response watchdog
+  // Adaptive VAD (ambient noise floor + 300ms min speech + 1s silence + 30s max turn) + anti-echo + 8s watchdog
   const useManualVad = true;
   let speechActive = false;
+  let candidateStartMs = 0;
+  let speechStartMs = 0;
   let lastVoiceAt = 0;
+  let assistantMutedUntil = 0;
+  let turnEndSent = false;
   let responseWatchdogId: number | null = null;
+  let maxTurnTimerId: number | null = null;
+
+  let noiseFloorRms = 0.008;
+  let calibrationCount = 0;
+  const CALIBRATION_CHUNKS = 5; // ~500 ms ambient noise measurement at start
   const preSpeechRing: string[] = [];
-  const PRE_SPEECH_MAX_CHUNKS = 3; // ~300 ms look-back
-  const SPEECH_RMS_THRESHOLD = 0.018;
-  const SILENCE_HANGOVER_MS = 700;
+  const candidateBuffer: string[] = [];
+  const PRE_SPEECH_MAX_CHUNKS = 4; // ~400 ms look-back to keep start of sentence
+  const MIN_SPEECH_MS = 300;
+  const SILENCE_HANGOVER_MS = 1000;
+  const MAX_TURN_MS = 30_000;
   const RESPONSE_WATCHDOG_MS = 8000;
+
+  const getAdaptiveThreshold = () => Math.max(0.014, Math.min(0.08, noiseFloorRms * 2.6 + 0.006));
 
   const clearResponseWatchdog = () => {
     if (responseWatchdogId !== null) {
       window.clearTimeout(responseWatchdogId);
       responseWatchdogId = null;
+    }
+  };
+
+  const clearMaxTurnTimer = () => {
+    if (maxTurnTimerId !== null) {
+      window.clearTimeout(maxTurnTimerId);
+      maxTurnTimerId = null;
     }
   };
 
@@ -409,10 +453,39 @@ export async function startGeminiLiveSession(
     }, RESPONSE_WATCHDOG_MS);
   };
 
+  const endSpeechTurnOnce = (reasonLabel: string) => {
+    if (closed || !setupDone || ws.readyState !== WebSocket.OPEN) return;
+    clearMaxTurnTimer();
+
+    // Si l'utilisateur clique « J'ai fini » pendant le tampon < 300 ms, on envoie quand même le tour
+    if (!speechActive && candidateBuffer.length > 0 && !turnEndSent) {
+      ws.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
+      for (const c of preSpeechRing) {
+        ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: c } } }));
+      }
+      for (const c of candidateBuffer) {
+        ws.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: c } } }));
+      }
+      preSpeechRing.length = 0;
+      candidateBuffer.length = 0;
+      speechActive = true;
+    }
+
+    if (!speechActive || turnEndSent) return;
+    speechActive = false;
+    candidateStartMs = 0;
+    turnEndSent = true;
+    ws.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
+    diag({ lastEvent: `activityEnd (${reasonLabel})` });
+    callbacks.onStatusChange('thinking');
+    armResponseWatchdog();
+  };
+
   const cleanupAll = () => {
     if (closed) return;
     closed = true;
     clearResponseWatchdog();
+    clearMaxTurnTimer();
     cancelAnimationFrame(rafId);
     flushAssistantAudio();
     try {
@@ -439,39 +512,81 @@ export async function startGeminiLiveSession(
 
   workletNode.port.onmessage = (ev: MessageEvent<Float32Array>) => {
     if (closed || !setupDone || ws.readyState !== WebSocket.OPEN) return;
+    const nowMs = Date.now();
+
+    // Anti-écho haut-parleur : suspend l'écoute pendant que Vigie parle (+280 ms de garde)
+    if (activeSources.size > 0 || nowMs < assistantMutedUntil) {
+      candidateStartMs = 0;
+      candidateBuffer.length = 0;
+      return;
+    }
+
     const samples = ev.data;
     let sumSq = 0;
     for (let i = 0; i < samples.length; i++) sumSq += samples[i] * samples[i];
     const rms = Math.sqrt(sumSq / samples.length);
 
+    // Calibration initiale du bruit ambiant
+    if (calibrationCount < CALIBRATION_CHUNKS) {
+      noiseFloorRms =
+        calibrationCount === 0
+          ? rms
+          : (noiseFloorRms * calibrationCount + rms) / (calibrationCount + 1);
+      calibrationCount++;
+      return;
+    }
+
+    const threshold = getAdaptiveThreshold();
     const pcm16 = downsampleTo16kInt16(samples, audioCtx.sampleRate);
     const b64 = int16ToBase64(pcm16);
-    const nowMs = Date.now();
 
     if (useManualVad) {
-      if (rms >= SPEECH_RMS_THRESHOLD) {
+      if (rms >= threshold) {
         lastVoiceAt = nowMs;
-        if (!speechActive) {
-          speechActive = true;
-          clearResponseWatchdog();
-          // Barge-in local: flush playback when user starts talking
-          if (activeSources.size > 0) flushAssistantAudio();
-          ws.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
-          diag({ lastEvent: 'activityStart (voix détectée)' });
-          for (const prevChunk of preSpeechRing) {
-            ws.send(
-              JSON.stringify({
-                realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: prevChunk } },
-              })
-            );
+        if (speechActive) {
+          ws.send(
+            JSON.stringify({
+              realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: b64 } },
+            })
+          );
+          if (nowMs - speechStartMs >= MAX_TURN_MS) {
+            endSpeechTurnOnce('durée max 30s');
           }
-          preSpeechRing.length = 0;
+        } else {
+          if (candidateStartMs === 0) {
+            candidateStartMs = nowMs;
+            candidateBuffer.length = 0;
+          }
+          candidateBuffer.push(b64);
+
+          // Ignore les bruits < 300 ms ; au-delà de 300 ms, démarre le tour en gardant tout le début
+          if (nowMs - candidateStartMs >= MIN_SPEECH_MS) {
+            speechActive = true;
+            turnEndSent = false;
+            speechStartMs = candidateStartMs;
+            clearResponseWatchdog();
+            ws.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
+            diag({ lastEvent: `activityStart (seuil ${threshold.toFixed(3)})` });
+            for (const prevChunk of preSpeechRing) {
+              ws.send(
+                JSON.stringify({
+                  realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: prevChunk } },
+                })
+              );
+            }
+            for (const candChunk of candidateBuffer) {
+              ws.send(
+                JSON.stringify({
+                  realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: candChunk } },
+                })
+              );
+            }
+            preSpeechRing.length = 0;
+            candidateBuffer.length = 0;
+            clearMaxTurnTimer();
+            maxTurnTimerId = window.setTimeout(() => endSpeechTurnOnce('durée max 30s'), MAX_TURN_MS);
+          }
         }
-        ws.send(
-          JSON.stringify({
-            realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: b64 } },
-          })
-        );
       } else if (speechActive) {
         ws.send(
           JSON.stringify({
@@ -479,27 +594,18 @@ export async function startGeminiLiveSession(
           })
         );
         if (nowMs - lastVoiceAt >= SILENCE_HANGOVER_MS) {
-          speechActive = false;
-          ws.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
-          diag({ lastEvent: 'activityEnd (attente réponse 8s max)' });
-          callbacks.onStatusChange('thinking');
-          armResponseWatchdog();
+          endSpeechTurnOnce('silence 1s');
         }
       } else {
+        // Silence hors parole : annule un bruit bref (< 300 ms) et adapte doucement le bruit ambiant
+        if (candidateStartMs > 0 && nowMs - lastVoiceAt >= 180) {
+          candidateStartMs = 0;
+          candidateBuffer.length = 0;
+        }
+        noiseFloorRms = noiseFloorRms * 0.96 + Math.min(rms, 0.04) * 0.04;
         preSpeechRing.push(b64);
         if (preSpeechRing.length > PRE_SPEECH_MAX_CHUNKS) preSpeechRing.shift();
       }
-    } else {
-      ws.send(
-        JSON.stringify({
-          realtimeInput: {
-            audio: {
-              mimeType: 'audio/pcm;rate=16000',
-              data: b64,
-            },
-          },
-        })
-      );
     }
   };
 
@@ -527,7 +633,7 @@ export async function startGeminiLiveSession(
                 },
               },
             },
-            inputAudioTranscription: {},
+            inputAudioTranscription: { languageCodes: ['fr-FR'] },
             outputAudioTranscription: {},
             ...(useManualVad
               ? {
@@ -543,6 +649,7 @@ export async function startGeminiLiveSession(
                 functionDeclarations: [
                   {
                     name: 'analyser_contenu',
+                    behavior: 'BLOCKING',
                     description:
                       'Analyse la situation ou le message décrit par l’utilisateur avec le moteur officiel Vigie et renvoie le verdict exact.',
                     parameters: {
@@ -653,14 +760,20 @@ export async function startGeminiLiveSession(
         if (sc.inputTranscription?.text) {
           clearResponseWatchdog();
           userTranscriptAcc += sc.inputTranscription.text;
+          const cleanedUser = userTranscriptAcc.trim();
           diag({ lastEvent: 'inputTranscription' });
-          callbacks.onSubtitle('user', userTranscriptAcc.trim(), false);
+          if (!isGarbledOrNonLatin(cleanedUser)) {
+            callbacks.onSubtitle('user', cleanedUser, false);
+          }
         }
 
         if (sc.outputTranscription?.text) {
           clearResponseWatchdog();
           if (userTranscriptAcc) {
-            callbacks.onSubtitle('user', userTranscriptAcc.trim(), true);
+            const cleanedUser = userTranscriptAcc.trim();
+            if (!isGarbledOrNonLatin(cleanedUser)) {
+              callbacks.onSubtitle('user', cleanedUser, true);
+            }
             userTranscriptAcc = '';
           }
           assistantTranscriptAcc += sc.outputTranscription.text;
@@ -747,6 +860,18 @@ export async function startGeminiLiveSession(
 
   return {
     stop: cleanupAll,
+    finishTurn: () => {
+      endSpeechTurnOnce('bouton J\'ai fini');
+    },
+    interrupt: () => {
+      if (closed) return;
+      flushAssistantAudio();
+      assistantMutedUntil = 0;
+      assistantTranscriptAcc = '';
+      clearResponseWatchdog();
+      diag({ lastEvent: 'interrompu par utilisateur' });
+      callbacks.onStatusChange('listening');
+    },
     sendImmediateText: (text: string) => {
       if (!closed && ws.readyState === WebSocket.OPEN) {
         flushAssistantAudio();

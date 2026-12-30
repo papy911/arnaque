@@ -144,6 +144,10 @@ export default function App() {
   const [liveModeUsedForVerdict, setLiveModeUsedForVerdict] = useState(false);
   const [userSubtitle, setUserSubtitle] = useState('');
   const [vigieSubtitle, setVigieSubtitle] = useState('');
+  const [voiceTurns, setVoiceTurns] = useState<
+    Array<{ id: number; role: 'user' | 'vigie'; text: string; isFinal: boolean }>
+  >([]);
+  const nextTurnIdRef = useRef(1);
   const [micNotice, setMicNotice] = useState('');
   const [sensitiveAlert, setSensitiveAlert] = useState('');
   const isVoiceDebug = useMemo(
@@ -436,6 +440,7 @@ export default function App() {
     if (isConnectingVoiceRef.current) return;
     setMicNotice('');
     setSensitiveAlert('');
+    stopAllAudio();
     stopSpeaking();
 
     // 1. End active Live session ("Terminer")
@@ -508,6 +513,7 @@ export default function App() {
     isConnectingVoiceRef.current = true;
     setUserSubtitle('');
     setVigieSubtitle('');
+    setVoiceTurns([]);
     setSphereState('thinking');
     try {
       const live = await startGeminiLiveSession({
@@ -539,9 +545,11 @@ export default function App() {
             }
           }
         },
-        onSubtitle: (role, text) => {
+        onSubtitle: (role, text, isFinal) => {
+          const clean = text.trim();
+          if (!clean) return;
           if (role === 'user') {
-            if (containsSensitiveDictation(text)) {
+            if (containsSensitiveDictation(clean)) {
               liveSessionRef.current?.stop();
               liveSessionRef.current = null;
               setIsLiveActive(false);
@@ -549,10 +557,26 @@ export default function App() {
               playPromptAudio('verdict_danger_code_secret', t('err_sensitive', 'fr'), lang, effectiveTtsRate);
               return;
             }
-            setUserSubtitle(text);
+            setUserSubtitle(clean);
           } else {
-            setVigieSubtitle(text);
+            setVigieSubtitle(clean);
           }
+          // Une bulle par tour, mise à jour sur place sans texte répété
+          setVoiceTurns((prev) => {
+            const last = prev[prev.length - 1];
+            if (last && last.role === role && !last.isFinal) {
+              const updated = [...prev];
+              updated[updated.length - 1] = { ...last, text: clean, isFinal };
+              return updated;
+            }
+            if (last && last.role === role && last.text === clean) {
+              return prev;
+            }
+            return [
+              ...prev.slice(-9),
+              { id: nextTurnIdRef.current++, role, text: clean, isFinal },
+            ];
+          });
         },
         onRunDetectionTool: async (contenu) => {
           return await executeAnalysis(
@@ -820,18 +844,35 @@ export default function App() {
         )}
       </div>
 
-      {/* Sous-titres en direct si activés et conversation vocale en cours */}
-      {prefs.subtitlesEnabled && (userSubtitle || vigieSubtitle) && (
-        <div className="mb-3 w-full space-y-2 text-left">
-          {userSubtitle && (
-            <div className="v-btn-primary vigie-meta ml-auto max-w-[90%] rounded-2xl px-4 py-2.5">
-              {userSubtitle}
-            </div>
-          )}
-          {vigieSubtitle && (
-            <div className="v-card vigie-meta mr-auto max-w-[92%] rounded-2xl px-4 py-2.5">
-              {vigieSubtitle}
-            </div>
+      {/* Sous-titres en direct : une bulle par tour, sans texte répété */}
+      {prefs.subtitlesEnabled && (voiceTurns.length > 0 || userSubtitle || vigieSubtitle) && (
+        <div className="mb-3 max-h-48 w-full space-y-2 overflow-y-auto text-left">
+          {voiceTurns.length > 0 ? (
+            voiceTurns.map((turn) => (
+              <div
+                key={turn.id}
+                className={
+                  turn.role === 'user'
+                    ? 'v-btn-primary vigie-meta ml-auto max-w-[90%] rounded-2xl px-4 py-2.5'
+                    : 'v-card vigie-meta mr-auto max-w-[92%] rounded-2xl px-4 py-2.5'
+                }
+              >
+                {turn.text}
+              </div>
+            ))
+          ) : (
+            <>
+              {userSubtitle && (
+                <div className="v-btn-primary vigie-meta ml-auto max-w-[90%] rounded-2xl px-4 py-2.5">
+                  {userSubtitle}
+                </div>
+              )}
+              {vigieSubtitle && (
+                <div className="v-card vigie-meta mr-auto max-w-[92%] rounded-2xl px-4 py-2.5">
+                  {vigieSubtitle}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -915,6 +956,28 @@ export default function App() {
           size="xl"
           onClick={handleToggleVoiceConversation}
         />
+
+        {/* Contrôles directs pendant la conversation : « J'ai fini » et « Interrompre » */}
+        {isLiveActive && (
+          <div className="grid w-full grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => liveSessionRef.current?.finishTurn()}
+              disabled={sphereState !== 'listening'}
+              className="v-btn-surface vigie-btn-text min-h-[52px] rounded-2xl px-4 font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              J&apos;ai fini
+            </button>
+            <button
+              type="button"
+              onClick={() => liveSessionRef.current?.interrupt()}
+              disabled={sphereState !== 'speaking'}
+              className="v-btn-subtle vigie-btn-text min-h-[52px] rounded-2xl px-4 font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              Interrompre
+            </button>
+          </div>
+        )}
 
         {/* 2. Deux boutons : « Message » et « Photo » (en colonne sur mobile et tablette 2 colonnes) */}
         <div className="grid w-full min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
